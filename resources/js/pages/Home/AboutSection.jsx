@@ -19,7 +19,7 @@ export default function AboutSection() {
                 </h2>
 
                 <p className="mt-4 max-w-[440px] font-serif text-base leading-[1.4] sm:text-lg">
-                    Eastteastique Café is a modern café inspired by nature,
+                    Eatsteatique Cafe is a modern café inspired by nature,
                     where great coffee, good food, and a relaxing atmosphere
                     come together. We aim to create a space where everyone
                     feels at home.

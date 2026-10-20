@@ -13,7 +13,7 @@ export default function AnnouncementsSection() {
             category: item.type.replaceAll("_", " "),
             description: item.body.length > 150 ? `${item.body.slice(0, 147)}…` : item.body,
             details: item.body,
-            image: item.image_url || "/images/backgrounds/homeBg.webp",
+            image: item.image_url || "",
             imageAlt: item.title,
         })))).catch(() => setAnnouncementError("Announcements are temporarily unavailable."));
     }, []);
@@ -70,11 +70,9 @@ export default function AnnouncementsSection() {
                         key={`${announcement.title}-${announcement.created_at}`}
                             className="group grid gap-4 border border-[#8b7d69]/35 bg-[#f5eddf]/65 p-3 transition-colors hover:border-[#667650]/70 sm:grid-cols-[158px_1fr] sm:gap-5 sm:p-4"
                         >
-                            <img
-                                src={announcement.image}
-                                alt={announcement.imageAlt}
-                                className="h-48 w-full object-cover sm:h-full sm:min-h-[176px] sm:w-[158px]"
-                            />
+                            <div className="h-48 w-full overflow-hidden bg-[#e9decc] sm:h-full sm:min-h-[176px] sm:w-[158px]">
+                                {announcement.image ? <img src={announcement.image} alt={announcement.imageAlt} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-xs text-[#756557]">Eats Teatique</div>}
+                            </div>
                             <div className="flex min-w-0 flex-col py-1">
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#756557]">
                                     <span className="inline-flex items-center gap-1.5">
@@ -121,11 +119,7 @@ export default function AnnouncementsSection() {
                         className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden border border-[#b9aa94] bg-[#fbf6ec] shadow-2xl"
                     >
                         <div className="relative min-h-[190px] shrink-0 sm:min-h-[280px]">
-                            <img
-                                src={selectedAnnouncement.image}
-                                alt={selectedAnnouncement.imageAlt}
-                                className="absolute inset-0 h-full w-full object-cover"
-                            />
+                            <div className="absolute inset-0 bg-[#536044]">{selectedAnnouncement.image && <img src={selectedAnnouncement.image} alt={selectedAnnouncement.imageAlt} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />}</div>
                             <div className="absolute inset-0 bg-gradient-to-t from-[#17170f]/70 via-[#17170f]/10 to-transparent" />
                             <button
                                 type="button"

@@ -38,7 +38,7 @@ export default function LocationSection() {
                                 A place to pause
                             </p>
                             <h3 className="mt-2 font-serif text-3xl font-normal text-[#201a15]">
-                                Eastteastique Café
+                                Eatsteatique Cafe
                             </h3>
 
                             <p className="mt-3 max-w-md text-sm leading-6 text-[#756557]">

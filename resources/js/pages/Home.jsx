@@ -37,7 +37,7 @@ export default function Home() {
                             Welcome to
                             <br />
                             <span className="whitespace-nowrap text-[#fffaf0]">
-                                Eatsteatique Café
+                                Eatsteatique Cafe
                             </span>
                         </h1>
                         <p className="mt-[7px] mb-4 max-w-[430px] font-sans text-base leading-[1.65] text-[#fffaf0]/[0.96] max-[640px]:text-[15px]">
@@ -76,9 +76,9 @@ export default function Home() {
             </div>
 
             <footer className="bg-[#35442d] px-6 py-8 text-center text-sm text-white">
-                <p className="font-serif text-lg">Eastteastique Café</p>
+                <p className="font-serif text-lg">Eatsteatique Cafe</p>
                 <p className="mt-2 text-white/70">
-                    © {new Date().getFullYear()} Eastteastique Café
+                    © {new Date().getFullYear()} Eatsteatique Cafe
                 </p>
             </footer>
         </MainLayout>

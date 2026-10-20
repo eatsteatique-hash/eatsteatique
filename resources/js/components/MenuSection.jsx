@@ -12,15 +12,19 @@ function money(amount) {
 }
 
 function ProductImage({ product, className = "" }) {
+    const [failed, setFailed] = useState(false);
+    useEffect(() => setFailed(false), [product.image]);
     return (
         <div className={`relative aspect-[4/3] overflow-hidden bg-[#e9decc] ${className}`}>
-            {product.image ? (
+            {product.image && !failed ? (
                 <img
                     src={product.image}
                     alt={product.name}
+                    loading="lazy"
+                    onError={() => setFailed(true)}
                     className="h-full w-full object-cover"
                 />
-            ) : null}
+            ) : <div className="grid h-full w-full place-items-center text-xs text-[#756557]">Image unavailable</div>}
         </div>
     );
 }
@@ -70,6 +74,7 @@ function OrderSummary({ items, subtotal, children }) {
 export default function MenuSection({ cart, onCartChange, view, onViewChange }) {
     const [category, setCategory] = useState("Featured");
     const [receipt, setReceipt] = useState(null);
+    const [activeOrders, setActiveOrders] = useState([]);
     const [catalog, setCatalog] = useState([]);
     const [loadError, setLoadError] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -92,18 +97,51 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
         let active = true;
         api("/menu").then((response) => { if (active) setCatalog(response.data || []); })
             .catch(() => { if (active) setLoadError("The menu is temporarily unavailable. Please try again shortly."); });
-        const savedToken = localStorage.getItem("coffee-order-token");
-        if (savedToken) api(`/orders/${encodeURIComponent(savedToken)}`).then((response) => {
-            if (active) { setReceipt(response.data); onViewChange("complete"); }
-        }).catch(() => localStorage.removeItem("coffee-order-token"));
+        let savedTokens = [];
+        try { savedTokens = JSON.parse(localStorage.getItem("coffee-order-tokens") || "[]"); } catch { savedTokens = []; }
+        const legacyToken = localStorage.getItem("coffee-order-token");
+        if (legacyToken) savedTokens.push(legacyToken);
+        savedTokens = [...new Set(savedTokens.filter((value) => typeof value === "string" && value.length === 64))];
+        const persistTokens = (orders) => {
+            const tokens = orders.map((order) => order.qr_token);
+            localStorage.setItem("coffee-order-tokens", JSON.stringify(tokens));
+            localStorage.removeItem("coffee-order-token");
+        };
+        Promise.all(savedTokens.map(async (token) => {
+            try {
+                const { data } = await api(`/orders/${encodeURIComponent(token)}`);
+                return ["completed", "cancelled", "expired"].includes(data.status) ? null : data;
+            } catch (error) {
+                return error.status === 404 ? null : { qr_token: token, order_number: "Order details unavailable", status: "checking", total: 0, _retry: true };
+            }
+        })).then((orders) => {
+            if (!active) return;
+            const available = orders.filter(Boolean);
+            persistTokens(available);
+            setActiveOrders(available);
+        });
         return () => { active = false; };
     }, []);
 
     useEffect(() => {
-        if (!receipt?.qr_token) return undefined;
-        const timer = window.setInterval(() => api(`/orders/${encodeURIComponent(receipt.qr_token)}`).then((r) => setReceipt(r.data)).catch(() => {}), 7000);
+        if (!activeOrders.length) return undefined;
+        const timer = window.setInterval(async () => {
+            if (document.visibilityState === "hidden") return;
+            const updated = await Promise.all(activeOrders.map(async (order) => {
+                try {
+                    const { data } = await api(`/orders/${encodeURIComponent(order.qr_token)}`);
+                    return ["completed", "cancelled", "expired"].includes(data.status) ? null : data;
+                } catch (error) {
+                    return error.status === 404 ? null : order;
+                }
+            }));
+            const remaining = updated.filter(Boolean);
+            setActiveOrders(remaining);
+            localStorage.setItem("coffee-order-tokens", JSON.stringify(remaining.map((order) => order.qr_token)));
+            if (receipt && !remaining.some((order) => order.qr_token === receipt.qr_token)) { setReceipt(null); onViewChange("menu"); }
+        }, 7000);
         return () => window.clearInterval(timer);
-    }, [receipt?.qr_token]);
+    }, [activeOrders, receipt, onViewChange]);
 
     const cartItems = Object.entries(cart).flatMap(([cartKey, quantity]) => {
         const [variantKey, addonKeys = ""] = cartKey.split(":");
@@ -213,7 +251,10 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                 order_type: form.get("orderType"), notes: form.get("notes") || null,
                 items: cartItems.map((item) => ({ variant_id: item.variantId, quantity: item.quantity, addons: item.selectedAddons.map((addon) => ({ addon_id: addon.id, quantity: item.quantity })) })),
             }) });
-            localStorage.setItem("coffee-order-token", response.data.qr_token);
+            const existing = activeOrders.filter((order) => order.qr_token !== response.data.qr_token);
+            const nextOrders = [...existing, response.data];
+            localStorage.setItem("coffee-order-tokens", JSON.stringify(nextOrders.map((order) => order.qr_token)));
+            setActiveOrders(nextOrders);
             setReceipt(response.data); onCartChange({}); onViewChange("complete");
         } catch (error) { setOrderError(error.message); }
         finally { setSubmitting(false); }
@@ -433,7 +474,7 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                         </div>
                         <div className="overflow-y-auto p-5 sm:p-8">
                             {view === "basket" && (
-                                cartItems.length === 0 ? (
+                                cartItems.length === 0 && activeOrders.length === 0 ? (
                                     <div className="py-8 text-center">
                                         <p className="font-serif text-2xl text-[#201a15]">Your basket is empty</p>
                                         <button
@@ -447,6 +488,7 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                 ) : (
                                     <div className="grid gap-8 lg:grid-cols-[1fr_300px]">
                                         <div>
+                                            {activeOrders.length > 0 && <section className="mb-6 border border-[#b9aa94] bg-white/70 p-4"><h3 className="font-serif text-xl">Your active orders</h3><div className="mt-3 space-y-4">{activeOrders.map((activeOrder) => <article key={activeOrder.qr_token} className="flex flex-col gap-4 border-t border-[#b9aa94]/60 pt-4 sm:flex-row sm:items-center"><div className="shrink-0 border bg-white p-2"><QRCodeSVG value={activeOrder.qr_token} size={128} level="M" /></div><div className="min-w-0 flex-1"><p className="text-xs uppercase tracking-wide text-[#667650]">{activeOrder.order_number}</p><p className="mt-1 font-serif text-lg">{activeOrder.status.replaceAll("_", " ")}</p><p className="text-sm text-[#756557]">Total {money(Number(activeOrder.total))}</p>{activeOrder.qr_expires_at && <p className="mt-1 text-xs text-[#756557]">QR expires {new Date(activeOrder.qr_expires_at).toLocaleString()}</p>}</div></article>)}</div></section>}
                                             {cartItems.map((product) => (
                                                 <article key={product.cartKey} className="flex gap-4 border-b border-[#8b7d69]/35 py-5 first:pt-0">
                                                     <ProductImage product={product} className="h-24 w-24 shrink-0 aspect-square" />
@@ -471,9 +513,9 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                             ))}
                                         </div>
                                         <OrderSummary items={cartItems} subtotal={subtotal}>
-                                            <button type="button" onClick={() => onViewChange("checkout")} className="mt-6 w-full bg-[#35442d] px-5 py-3 text-sm font-semibold uppercase tracking-wide text-white transition-colors hover:bg-[#526344]">
+                                            {cartItems.length > 0 && <button type="button" onClick={() => onViewChange("checkout")} className="mt-6 w-full bg-[#35442d] px-5 py-3 text-sm font-semibold uppercase tracking-wide text-white transition-colors hover:bg-[#526344]">
                                                 Proceed to checkout
-                                            </button>
+                                            </button>}
                                         </OrderSummary>
                                     </div>
                                 )
@@ -504,7 +546,7 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                         </label>
                                         {orderError && <p role="alert" className="text-sm text-red-800">{orderError}</p>}
                                         <button disabled={submitting} type="submit" className="bg-[#35442d] px-6 py-3 text-sm font-semibold uppercase tracking-wide text-white transition-colors hover:bg-[#526344] disabled:opacity-60">
-                                            {submitting ? "Placing order…" : "Place order"}
+                                            {submitting ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white border-r-transparent" />Placing order…</span> : "Place order"}
                                         </button>
                                     </form>
                                     <OrderSummary items={cartItems} subtotal={subtotal}>
