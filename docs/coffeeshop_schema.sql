@@ -215,7 +215,8 @@ CREATE TABLE discounts (
 --   cancelled / expired -> never validated or called off
 CREATE TABLE orders (
   id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  order_number     VARCHAR(20)   NOT NULL,            -- readable code shown under the QR, e.g. 20261019-0001
+  order_number     VARCHAR(20)   NOT NULL,            -- readable order reference, e.g. 20261019-0001
+  pickup_code      CHAR(6)       NOT NULL,            -- six-digit code shown below the QR; not a public lookup token
   customer_name    VARCHAR(100)  NOT NULL,            -- guest checkout: no account needed
   customer_phone   VARCHAR(20)   NULL,
   order_type      ENUM('dine_in','takeout') NOT NULL DEFAULT 'dine_in',
@@ -237,6 +238,7 @@ CREATE TABLE orders (
   updated_at       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_orders_number (order_number),
+  UNIQUE KEY uq_orders_pickup_code (pickup_code),
   UNIQUE KEY uq_orders_qr_token (qr_token),
   KEY idx_orders_status (status),
   KEY idx_orders_created (created_at),

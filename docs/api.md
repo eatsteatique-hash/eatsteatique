@@ -29,7 +29,7 @@ Content-Type: application/json
 }
 ```
 
-Returns `201` with `data.order_number`, `data.qr_token`, `data.qr_expires_at`, status, copied line/add-on prices and totals. The QR value is the `qr_token` string alone. The API ignores client-sent prices.
+Returns `201` with `data.order_number`, `data.pickup_code` (six digits), `data.qr_token`, `data.qr_expires_at`, status, copied line/add-on prices and totals. The QR value remains the unguessable `qr_token` string alone; the pickup code is a human-readable reference, not a public lookup credential. The API ignores client-sent prices.
 
 Example response shape:
 
@@ -37,6 +37,7 @@ Example response shape:
 {
   "data": {
     "order_number": "20261019-0001",
+    "pickup_code": "438271",
     "qr_token": "<64-character-random-token>",
     "qr_expires_at": "2026-10-19T14:00:00.000000Z",
     "status": "pending",
@@ -63,7 +64,7 @@ Login: `POST /admin/auth/login` with `email` and `password`. The response includ
 |---|---|---|
 | POST | `/admin/orders/scan` | `{ "token": "<QR token>" }`; logs scan result and returns `valid`, `already_validated`, `expired`, `cancelled`, or `not_found` |
 | POST | `/admin/orders/{id}/validate` | Atomic one-time validation; repeat/expired/cancelled attempts return `409` |
-| GET | `/admin/orders` | Paginated orders; supports `status`, `date`, and `search` filters |
+| GET | `/admin/orders` | Paginated order summaries; supports `status`, `date`, and `search` filters |
 | GET | `/admin/orders/{id}` | Full order detail |
 | PATCH | `/admin/orders/{id}/status` | `{ "status": "preparing|ready|completed|cancelled" }` |
 | POST | `/admin/orders/{id}/discount` | `{ "discount_id": 1 }` or `{ "discount_id": null }` |
@@ -81,7 +82,7 @@ Login: `POST /admin/auth/login` with `email` and `password`. The response includ
 | GET | `/admin/products` | Products with category and variant details for the admin UI |
 | GET | `/admin/discounts` | Active discounts for counter checkout |
 
-Manual admin lookup accepts the order number through `GET /admin/orders?search=YYYYMMDD-NNNN`; the QR scan endpoint itself accepts the QR token.
+Manual admin lookup accepts the six-digit pickup code or order number through `GET /admin/orders?search=...`; the QR scan endpoint itself accepts only the QR token. Full customer and item details require an authenticated admin lookup or QR scan.
 
 ## Expiry
 

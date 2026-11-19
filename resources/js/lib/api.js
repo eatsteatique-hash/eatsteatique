@@ -1,9 +1,13 @@
 const API_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
 
 export async function api(path, options = {}) {
+    const headers = { Accept: "application/json", ...options.headers };
+    if (!(typeof FormData !== "undefined" && options.body instanceof FormData)) {
+        headers["Content-Type"] = "application/json";
+    }
     const response = await fetch(`${API_URL}${path}`, {
         ...options,
-        headers: { Accept: "application/json", "Content-Type": "application/json", ...options.headers },
+        headers,
     });
     const body = response.status === 204 ? null : await response.json();
     if (!response.ok) {

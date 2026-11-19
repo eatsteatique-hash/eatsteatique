@@ -9,7 +9,10 @@ use Illuminate\Validation\Validator;
 
 class UpdateProductRequest extends FormRequest
 {
-    public function authorize(): bool { return true; }
+    public function authorize(): bool
+    {
+        return true;
+    }
 
     public function rules(): array
     {
@@ -41,6 +44,7 @@ class UpdateProductRequest extends FormRequest
     public function after(): array
     {
         $product = $this->route('product');
+
         return [function (Validator $validator) use ($product): void {
             ProductVariantRules::validate($validator, $this->input('variants', []), (int) $this->input('category_id', $product?->category_id));
         }];

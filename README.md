@@ -84,3 +84,5 @@ Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` before seeding. `AdminSeed
 For local development run `php artisan schedule:work`. Production should call `php artisan schedule:run` once per minute from the host scheduler. The scheduled `orders:expire` task checks every five minutes.
 
 See [`docs/api.md`](docs/api.md) for routes and request examples. The scanner needs HTTPS or localhost and camera access; device testing remains necessary.
+
+See [`docs/project-structure.md`](docs/project-structure.md) for a map of the backend, frontend, and supporting files.

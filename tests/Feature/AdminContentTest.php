@@ -2,8 +2,17 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Category,Order,OrderItem,Product,ProductVariant,Size,User};
+use App\Models\Category;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Size;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AdminContentTest extends TestCase
@@ -15,6 +24,7 @@ class AdminContentTest extends TestCase
         $admin = User::create(['name' => 'Admin', 'email' => 'content-admin@example.test', 'password' => 'secret', 'is_active' => true]);
         $this->actingAs($admin, 'sanctum');
         config()->set('images.allowed_hosts', ['res.cloudinary.com']);
+
         return $admin;
     }
 
@@ -22,6 +32,7 @@ class AdminContentTest extends TestCase
     {
         $category = Category::create(['name' => 'Coffee', 'slug' => 'coffee', 'product_type' => 'drink']);
         $size = Size::create(['code' => 'M', 'name' => 'Medium', 'sort_order' => 1]);
+
         return [$category, $size];
     }
 
@@ -49,9 +60,57 @@ class AdminContentTest extends TestCase
         $this->postJson('/api/admin/announcements', $base + ['image_url' => ''])->assertCreated();
     }
 
+    public function test_admin_image_upload_is_authenticated_restricted_and_signed_on_the_server(): void
+    {
+        config()->set('services.cloudinary', [
+            'cloud_name' => 'test-cloud',
+            'api_key' => 'public-test-key',
+            'api_secret' => 'private-test-secret',
+            'upload_preset' => null,
+        ]);
+        Http::fake(['api.cloudinary.com/*' => Http::response(['secure_url' => 'https://res.cloudinary.com/test-cloud/image/upload/sample.png'], 200)]);
+        $image = UploadedFile::fake()->createWithContent(
+            'menu.png',
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=')
+        );
+
+        $this->postJson('/api/admin/cloudinary/upload', [])
+            ->assertUnauthorized();
+
+        $this->admin();
+        $this->post('/api/admin/cloudinary/upload', ['image' => $image, 'kind' => 'products'])
+            ->assertOk()
+            ->assertJsonPath('image_url', 'https://res.cloudinary.com/test-cloud/image/upload/sample.png');
+
+        Http::assertSent(fn (ClientRequest $request) => str_contains($request->url(), '/v1_1/test-cloud/image/upload'));
+    }
+
+    public function test_cloudinary_authentication_errors_explain_configuration_without_exposing_secrets(): void
+    {
+        config()->set('services.cloudinary', [
+            'cloud_name' => 'test-cloud',
+            'api_key' => 'public-test-key',
+            'api_secret' => 'private-test-secret',
+            'upload_preset' => null,
+        ]);
+        Http::fake(['api.cloudinary.com/*' => Http::response(['error' => ['message' => 'Invalid Signature'] ], 401)]);
+        $this->admin();
+        $image = UploadedFile::fake()->createWithContent(
+            'menu.png',
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=')
+        );
+
+        $response = $this->post('/api/admin/cloudinary/upload', ['image' => $image, 'kind' => 'products'])
+            ->assertStatus(502)
+            ->assertJsonPath('message', 'Cloudinary rejected the upload signature. Verify the API key and API secret belong to the configured cloud, then refresh Laravel configuration. Signed uploads do not require an upload preset.');
+
+        $this->assertStringNotContainsString('private-test-secret', $response->getContent());
+    }
+
     public function test_product_create_update_and_validation_cover_variants_and_image_hosts(): void
     {
-        $this->admin(); [$category, $size] = $this->fixtures();
+        $this->admin();
+        [$category, $size] = $this->fixtures();
         $payload = $this->productPayload($category, $size, ['image_url' => 'https://res.cloudinary.com/cafe/product.jpg']);
         $created = $this->postJson('/api/admin/products', $payload)->assertCreated()->json('data');
         $this->assertCount(1, $created['variants']);
@@ -75,7 +134,8 @@ class AdminContentTest extends TestCase
 
     public function test_deleting_a_product_keeps_historical_order_line_copy(): void
     {
-        $this->admin(); [$category, $size] = $this->fixtures();
+        $this->admin();
+        [$category, $size] = $this->fixtures();
         $product = Product::create(['category_id' => $category->id, 'name' => 'Latte']);
         $variant = ProductVariant::create(['product_id' => $product->id, 'size_id' => $size->id, 'temperature' => 'none', 'price' => '89.00']);
         $order = Order::create(['order_number' => '20261020-0001', 'customer_name' => 'Guest', 'order_type' => 'takeout', 'status' => 'pending', 'qr_token' => str_repeat('a', 64), 'subtotal' => '89.00', 'discount_amount' => '0.00', 'total' => '89.00']);
