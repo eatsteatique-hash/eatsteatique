@@ -11,6 +11,19 @@ function money(amount) {
     return currency.format(amount);
 }
 
+function orderStatusClass(status) {
+    const colors = {
+        pending: "bg-yellow-100 text-yellow-900 ring-1 ring-yellow-300",
+        validated: "bg-blue-100 text-blue-900 ring-1 ring-blue-200",
+        preparing: "bg-orange-100 text-orange-900 ring-1 ring-orange-300",
+        ready: "bg-green-100 text-green-900 ring-1 ring-green-300",
+        completed: "bg-green-100 text-green-900 ring-1 ring-green-300",
+        cancelled: "bg-red-100 text-red-900 ring-1 ring-red-200",
+        expired: "bg-stone-200 text-stone-800 ring-1 ring-stone-300",
+    };
+    return colors[status] || "bg-stone-100 text-stone-800 ring-1 ring-stone-200";
+}
+
 function isQrExpired(order, now = Date.now()) {
     return Boolean(order.qr_expires_at && Date.parse(order.qr_expires_at) <= now);
 }
@@ -39,7 +52,7 @@ function ProductImage({ product, className = "" }) {
     const [failed, setFailed] = useState(false);
     useEffect(() => setFailed(false), [product.image]);
     return (
-        <div className={`relative aspect-[4/3] overflow-hidden bg-[#e9decc] ${className}`}>
+        <div className={`relative aspect-[3/2] overflow-hidden bg-[#e9decc] ${className}`}>
             {product.image && !failed ? (
                 <img
                     src={product.image}
@@ -193,7 +206,7 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
         savedTokens = [...new Set(savedTokens.filter((value) => typeof value === "string" && value.length === 64))];
         Promise.all(savedTokens.map(async (token) => {
             try {
-                const { data } = await api(`/orders/${encodeURIComponent(token)}`);
+                const { data } = await api(`/orders/${encodeURIComponent(token)}`, { cache: "no-store" });
                 return ["completed", "cancelled", "expired"].includes(data.status) || isQrExpired(data) ? null : data;
             } catch (error) {
                 return error.status === 404 || (savedExpirations[token] && Date.parse(savedExpirations[token]) <= Date.now())
@@ -211,21 +224,33 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
 
     useEffect(() => {
         if (!activeOrders.length) return undefined;
+        let refreshing = false;
         const timer = window.setInterval(async () => {
-            if (document.visibilityState === "hidden") return;
-            const updated = await Promise.all(activeOrders.map(async (order) => {
-                try {
-                    const { data } = await api(`/orders/${encodeURIComponent(order.qr_token)}`);
-                    return ["completed", "cancelled", "expired"].includes(data.status) || isQrExpired(data) ? null : data;
-                } catch (error) {
-                    return error.status === 404 ? null : order;
+            if (refreshing || document.visibilityState === "hidden") return;
+            refreshing = true;
+            try {
+                const updated = await Promise.all(activeOrders.map(async (order) => {
+                    try {
+                        const { data } = await api(`/orders/${encodeURIComponent(order.qr_token)}`, { cache: "no-store" });
+                        return ["completed", "cancelled", "expired"].includes(data.status) || isQrExpired(data) ? null : data;
+                    } catch (error) {
+                        return error.status === 404 ? null : order;
+                    }
+                }));
+                const remaining = updated.filter(Boolean);
+                setActiveOrders(remaining);
+                saveActiveOrders(remaining);
+                const latestReceipt = receipt && remaining.find((order) => order.qr_token === receipt.qr_token);
+                if (receipt && !latestReceipt) {
+                    setReceipt(null);
+                    onViewChange("menu");
+                } else if (latestReceipt && latestReceipt.status !== receipt.status) {
+                    setReceipt(latestReceipt);
                 }
-            }));
-            const remaining = updated.filter(Boolean);
-            setActiveOrders(remaining);
-            saveActiveOrders(remaining);
-            if (receipt && !remaining.some((order) => order.qr_token === receipt.qr_token)) { setReceipt(null); onViewChange("menu"); }
-        }, 7000);
+            } finally {
+                refreshing = false;
+            }
+        }, 10000);
         return () => window.clearInterval(timer);
     }, [activeOrders, receipt, onViewChange]);
 
@@ -412,10 +437,10 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                     </div>
                 )}
                 {catalogLoading && products.length === 0 ? (
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-label="Loading menu" aria-busy="true">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" aria-label="Loading menu" aria-busy="true">
                         {Array.from({ length: 6 }, (_, index) => (
                             <div key={index} className="overflow-hidden border border-[#b9aa94] bg-[#fbf6ec]/95" aria-hidden="true">
-                                <div className="aspect-[4/3] animate-shimmer bg-[#e9decc]" />
+                                <div className="aspect-[3/2] animate-shimmer bg-[#e9decc]" />
                                 <div className="space-y-3 px-4 py-4">
                                     <div className="h-5 w-2/3 animate-shimmer bg-[#e9decc]" />
                                     <div className="h-4 w-1/3 animate-shimmer bg-[#e9decc]" />
@@ -423,7 +448,7 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                             </div>
                         ))}
                     </div>
-                ) : <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                ) : <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                     {visibleProducts.map((product) => (
                         <button
                             key={product.id}
@@ -433,8 +458,8 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                             className="group overflow-hidden rounded-2xl border border-[#b9aa94]/75 bg-[#fbf6ec]/95 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#667650] hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2 motion-reduce:transform-none"
                         >
                             <ProductImage product={product} />
-                            <span className="flex min-h-[82px] items-center justify-between gap-3 border-t border-[#b9aa94]/35 px-4 py-4 sm:px-5">
-                                <span className="font-serif text-lg text-[#201a15] group-hover:text-[#35442d] sm:text-xl">
+                            <span className="flex min-h-[72px] items-center justify-between gap-3 border-t border-[#b9aa94]/35 px-3 py-3 sm:px-4">
+                                <span className="font-serif text-base text-[#201a15] group-hover:text-[#35442d] sm:text-lg">
                                     {product.name}
                                 </span>
                                 <span className="shrink-0 text-sm font-semibold text-[#35442d]">
@@ -622,7 +647,9 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                                                 </button>
                                                                 <div className="min-w-0 flex-1">
                                                                     <p className="text-xs uppercase tracking-wide text-[#667650]">{activeOrder.order_number}</p>
-                                                                    <p className="mt-1 font-serif text-lg">{activeOrder.status.replaceAll("_", " ")}</p>
+                                                                    <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold capitalize ${orderStatusClass(activeOrder.status)}`}>
+                                                                        {activeOrder.status.replaceAll("_", " ")}
+                                                                    </span>
                                                                     {activeOrder.customer_name && <p className="mt-1 text-sm text-[#756557]">{activeOrder.customer_name}</p>}
                                                                     <p className="text-sm text-[#756557]">Total {money(Number(activeOrder.total))}</p>
                                                                     {activeOrder.qr_expires_at && <p className="mt-1 text-xs text-[#756557]">QR expires {new Date(activeOrder.qr_expires_at).toLocaleString()}</p>}
@@ -688,7 +715,6 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                             Notes (optional)
                                             <textarea name="notes" maxLength={255} className="mt-2 block w-full border border-[#b9aa94] bg-white px-3 py-2.5 font-normal outline-none focus:border-[#667650] focus:ring-1 focus:ring-[#667650]" />
                                         </label>
-                                        {orderError && <p role="alert" className="text-sm text-red-800">{orderError}</p>}
                                         <button disabled={submitting} type="submit" className="bg-[#35442d] px-6 py-3 text-sm font-semibold uppercase tracking-wide text-white transition-colors hover:bg-[#526344] disabled:opacity-60">
                                             {submitting ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white border-r-transparent" />Placing order…</span> : "Place order"}
                                         </button>
@@ -706,7 +732,11 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                     <div className="text-center">
                                         <p className="text-[10px] font-semibold uppercase tracking-[2.5px] text-[#667650]">Order ticket</p>
                                         <h2 className="mt-2 font-serif text-3xl text-[#201a15]">{receipt?.order_number || "Your order"}</h2>
-                                        <p className="mt-1 text-sm capitalize text-[#756557]">{receipt?.status?.replaceAll("_", " ")}</p>
+                                        {receipt?.status && (
+                                            <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold capitalize ${orderStatusClass(receipt.status)}`}>
+                                                {receipt.status.replaceAll("_", " ")}
+                                            </span>
+                                        )}
                                         {receipt?.created_at && <p className="mt-1 text-xs text-[#756557]">Placed {new Date(receipt.created_at).toLocaleString()}</p>}
                                     </div>
                                     <div className="mt-6 grid items-start gap-6 lg:grid-cols-[300px_1fr]">
@@ -739,6 +769,16 @@ export default function MenuSection({ cart, onCartChange, view, onViewChange }) 
                                 </div>
                             )}
                         </div>
+                    </div>
+                </div>
+            )}
+            {orderError && (
+                <div className="fixed inset-0 z-[130] grid place-items-center bg-black/25 p-4 backdrop-blur-[1px] animate-fade-in">
+                    <div role="alert" aria-live="assertive" className="flex w-full max-w-md items-start gap-4 rounded-xl border border-red-300 bg-red-50 p-5 text-red-950 shadow-2xl">
+                        <p className="flex-1 text-sm font-medium">{orderError}</p>
+                        <button type="button" onClick={() => setOrderError("")} aria-label="Dismiss error message" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xl leading-none hover:bg-red-900/5">
+                            ×
+                        </button>
                     </div>
                 </div>
             )}

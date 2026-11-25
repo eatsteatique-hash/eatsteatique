@@ -3,6 +3,12 @@
 @tailwind utilities;
 
 @layer utilities {
+    .admin-texture {
+        background-color: #f4ead8;
+        background-image: radial-gradient(circle, rgb(83 96 68 / 10%) 1px, transparent 1.5px), linear-gradient(135deg, rgb(255 255 255 / 16%), transparent 58%);
+        background-size: 24px 24px, 100% 100%;
+    }
+
     .animate-fade-in {
         animation: fade-in 180ms ease-out both;
     }

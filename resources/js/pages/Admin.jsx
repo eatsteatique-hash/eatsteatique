@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Scanner } from "@yudiel/react-qr-scanner";
 import { api } from "../lib/api";
 
@@ -132,10 +133,10 @@ function ActionButton({
 }
 function StatusBadge({ status }) {
     const colors = {
-        pending: "bg-amber-100 text-amber-900",
+        pending: "bg-yellow-100 text-yellow-900 ring-1 ring-yellow-300",
         validated: "bg-blue-100 text-blue-900",
-        preparing: "bg-indigo-100 text-indigo-900",
-        ready: "bg-emerald-100 text-emerald-900",
+        preparing: "bg-orange-100 text-orange-900 ring-1 ring-orange-300",
+        ready: "bg-green-100 text-green-900 ring-1 ring-green-300",
         completed: "bg-green-100 text-green-900",
         cancelled: "bg-red-100 text-red-900",
         expired: "bg-stone-200 text-stone-800",
@@ -203,6 +204,7 @@ export default function Admin() {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [announcements, setAnnouncements] = useState([]);
     const [announcementDraft, setAnnouncementDraft] = useState(null);
+    const [announcementEditorOpen, setAnnouncementEditorOpen] = useState(false);
     const [announcementImageUrl, setAnnouncementImageUrl] = useState("");
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -248,6 +250,36 @@ export default function Admin() {
         setOrders(result.data?.data || result.data || []);
         setDiscounts(discountResult.data || []);
     }, [token]);
+
+    useEffect(() => {
+        if (!token || !admin || screen !== "orders") return undefined;
+        let active = true;
+        let refreshing = false;
+        const refreshQueue = async () => {
+            if (!active || refreshing || document.visibilityState === "hidden") return;
+            refreshing = true;
+            try {
+                const result = await api("/admin/orders?per_page=100", { headers: auth, cache: "no-store" });
+                if (active) setOrders(result.data?.data || result.data || []);
+            } catch {
+                // Keep the current queue visible if a background refresh briefly fails.
+            } finally {
+                refreshing = false;
+            }
+        };
+        const refreshWhenVisible = () => {
+            if (document.visibilityState === "visible") refreshQueue();
+        };
+        const timer = window.setInterval(refreshQueue, 10000);
+        window.addEventListener("focus", refreshQueue);
+        document.addEventListener("visibilitychange", refreshWhenVisible);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refreshQueue);
+            document.removeEventListener("visibilitychange", refreshWhenVisible);
+        };
+    }, [token, admin, screen]);
 
     const loadHistory = useCallback(
         async (page = 1) => {
@@ -323,6 +355,12 @@ export default function Admin() {
             return () => clearTimeout(timer);
         }
     }, [toast]);
+
+    useEffect(() => {
+        if (!error) return undefined;
+        const timer = setTimeout(() => setError(""), 5000);
+        return () => clearTimeout(timer);
+    }, [error]);
 
     async function login(event) {
         event.preventDefault();
@@ -425,26 +463,47 @@ export default function Admin() {
         await runAction(
             `open-${item.id}`,
             async () => {
-                const response = await api(`/admin/orders/${item.id}`, {
-                    headers: auth,
-                });
-                setOrder(response.data);
-                const qrExpired =
-                    response.data.qr_expires_at &&
-                    new Date(response.data.qr_expires_at).getTime() <=
-                        Date.now();
-                setScanResult(
-                    response.data.status === "cancelled"
-                        ? "cancelled"
-                        : response.data.status === "expired" || qrExpired
-                          ? "expired"
-                          : response.data.status === "pending"
-                            ? "valid"
-                            : "found",
-                );
+                try {
+                    const response = await api(`/admin/orders/${item.id}`, {
+                        headers: auth,
+                    });
+                    setOrder(response.data);
+                    const qrExpired =
+                        response.data.qr_expires_at &&
+                        new Date(response.data.qr_expires_at).getTime() <=
+                            Date.now();
+                    setScanResult(
+                        response.data.status === "cancelled"
+                            ? "cancelled"
+                            : response.data.status === "expired" || qrExpired
+                              ? "expired"
+                              : response.data.status === "pending"
+                                ? "valid"
+                                : "found",
+                    );
+                    setToast("Order loaded.");
+                } catch (requestError) {
+                    const qrExpired =
+                        item.qr_expires_at &&
+                        new Date(item.qr_expires_at).getTime() <= Date.now();
+                    if (!qrExpired) throw requestError;
+                    setOrder({
+                        ...item,
+                        customer_name: "Order details could not be loaded",
+                        customer_phone: null,
+                        order_type: "unknown",
+                        notes: null,
+                        subtotal: item.total,
+                        discount_amount: 0,
+                        items: [],
+                    });
+                    setScanResult("expired");
+                    setError("");
+                    setToast("Showing the saved order summary. Its QR and pickup code have expired; full details could not be loaded.");
+                }
                 setScreen("orders");
             },
-            "Order loaded.",
+            "",
         );
     }
     async function openHistoryOrder(item) {
@@ -613,6 +672,7 @@ export default function Admin() {
                 announcementForm.current?.reset();
                 setAnnouncementDraft(null);
                 setAnnouncementImageUrl("");
+                setAnnouncementEditorOpen(false);
             },
             editId ? "Announcement saved." : "Draft saved.",
         );
@@ -718,7 +778,7 @@ export default function Admin() {
         })();
     if (!token)
         return (
-            <main className="grid min-h-screen place-items-center bg-[#f4ead8] px-4 py-12 text-[#201a15]">
+            <main className="admin-texture grid min-h-screen place-items-center px-4 py-12 text-[#201a15]">
                 <form
                     onSubmit={login}
                     className="w-full max-w-md rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-7 shadow-xl sm:p-9"
@@ -747,14 +807,6 @@ export default function Admin() {
                             className={field}
                         />
                     </label>
-                    {error && (
-                        <p
-                            role="alert"
-                            className="mt-4 rounded bg-red-50 p-3 text-sm text-red-800"
-                        >
-                            {error}
-                        </p>
-                    )}
                     <ActionButton
                         type="submit"
                         busy={busy.login}
@@ -764,14 +816,22 @@ export default function Admin() {
                         Sign in
                     </ActionButton>
                 </form>
+                {error && (
+                    <div className="fixed inset-0 z-[130] grid place-items-center bg-black/20 p-4 backdrop-blur-[1px] animate-fade-in">
+                        <div role="alert" aria-live="assertive" className="flex w-full max-w-md items-start gap-4 rounded-xl border border-red-300 bg-red-50 p-5 text-red-950 shadow-2xl">
+                            <span className="flex-1 text-sm font-medium">{error}</span>
+                            <button type="button" onClick={() => setError("")} aria-label="Dismiss error message" className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xl leading-none hover:bg-red-900/5">×</button>
+                        </div>
+                    </div>
+                )}
             </main>
         );
 
     return (
-        <main className="min-h-screen bg-[#f4ead8] text-[#201a15]">
+        <main className="admin-texture min-h-screen text-[#201a15]">
             <header className="border-b border-[#8b7d69]/30 bg-[#35442d] text-white">
-                <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-7">
-                    <div className="flex items-center justify-evenly gap-4 px-4 py-4 sm:px-7">
+                <div className="flex items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-7 sm:py-4">
+                    <div className="flex min-w-0 items-center gap-3 sm:gap-4">
                         <button
                             type="button"
                             onClick={() => setSidebarOpen((open) => !open)}
@@ -794,18 +854,18 @@ export default function Admin() {
                             <p className="text-[10px] uppercase tracking-[2.5px] text-[#e1d5b8]">
                                 Eats Teatique Cafe
                             </p>
-                            <h1 className="font-serif text-2xl sm:text-3xl">
+                            <h1 className="font-serif text-xl sm:text-3xl">
                                 Order desk
                             </h1>
                         </div>
                     </div>
-                    <div className="flex items-center justify-end gap-4 px-4 py-4 sm:px-7">
-                        <div className="flex items-center gap-4">
+                    <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-4">
+                        <div className="flex items-center gap-2 sm:gap-4">
                             <span className="hidden text-sm sm:inline">
                                 {admin?.name || "Admin"}
                             </span>
                             <ActionButton
-                                className="rounded border border-white/60 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-60"
+                                className="rounded border border-white/60 px-3 py-2 text-xs hover:bg-white/10 disabled:opacity-60 sm:px-4 sm:text-sm"
                                 onClick={logout}
                                 busy={busy.logout}
                                 busyText="Signing out…"
@@ -864,21 +924,24 @@ export default function Admin() {
                 </div>
             </nav>
             <div className="mx-auto max-w-7xl px-4 py-5 sm:px-7">
-                {toast && (
-                    <p
-                        role="status"
-                        className="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-                    >
-                        {toast}
-                    </p>
-                )}
-                {error && (
-                    <p
-                        role="alert"
-                        className="mt-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900"
-                    >
-                        {error}
-                    </p>
+                {(toast || error) && (
+                    <div className="fixed inset-0 z-[130] grid place-items-center bg-black/20 p-4 backdrop-blur-[1px] animate-fade-in">
+                        <div
+                            role={error ? "alert" : "status"}
+                            aria-live={error ? "assertive" : "polite"}
+                            className={`flex w-full max-w-md items-start gap-4 rounded-xl border p-5 shadow-2xl ${error ? "border-red-300 bg-red-50 text-red-950" : "border-green-300 bg-green-50 text-green-950"}`}
+                        >
+                            <span className="flex-1 text-sm font-medium">{error || toast}</span>
+                            <button
+                                type="button"
+                                onClick={() => { setError(""); setToast(""); }}
+                                aria-label="Dismiss message"
+                                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-xl leading-none hover:bg-black/5"
+                            >
+                                ×
+                            </button>
+                        </div>
+                    </div>
                 )}
 
                 {screen === "orders" && (
@@ -969,6 +1032,12 @@ export default function Admin() {
                                                 status={order.status}
                                             />
                                         </div>
+                                        {order.qr_expires_at &&
+                                            new Date(order.qr_expires_at).getTime() <= Date.now() && (
+                                                <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950">
+                                                    QR code and pickup code expired on {new Date(order.qr_expires_at).toLocaleString()}. This order is still available to review.
+                                                </p>
+                                            )}
                                         <p className="mt-2 text-sm text-[#756557]">
                                             {order.customer_phone ||
                                                 "No phone provided"}{" "}
@@ -1280,6 +1349,11 @@ export default function Admin() {
                                                                     item.status
                                                                 }
                                                             />
+                                                            {item.qr_expires_at && new Date(item.qr_expires_at).getTime() <= Date.now() && (
+                                                                <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950">
+                                                                    Code expired
+                                                                </span>
+                                                            )}
                                                         </span>
                                                     </span>
                                                     <span className="flex items-center gap-2 text-sm text-[#756557]">
@@ -1451,12 +1525,21 @@ export default function Admin() {
                     </section>
                 )}
                 {screen === "announcements" && (
-                    <section className="mt-6 grid items-start gap-5 animate-fade-in lg:grid-cols-[0.8fr_1.2fr]">
+                    <section className="mt-6 space-y-5 animate-fade-in">
+                        {announcementEditorOpen && (
+                            <AdminModal
+                                label={announcementDraft ? "Edit announcement" : "New announcement"}
+                                onClose={() => {
+                                    setAnnouncementEditorOpen(false);
+                                    setAnnouncementDraft(null);
+                                    setAnnouncementImageUrl("");
+                                }}
+                            >
                         <form
                             ref={announcementForm}
                             onSubmit={saveAnnouncement}
                             key={announcementDraft?.id || "new-announcement"}
-                            className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-5 shadow-sm"
+                            className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-5 shadow-sm sm:p-7"
                         >
                             <p className="text-[10px] font-semibold uppercase tracking-[2px] text-[#667650]">
                                 Content manager
@@ -1546,20 +1629,21 @@ export default function Admin() {
                                         ? "Save changes"
                                         : "Save draft"}
                                 </ActionButton>
-                                {announcementDraft && (
-                                    <ActionButton
-                                        type="button"
-                                        className={secondary}
-                                        onClick={() => {
-                                            setAnnouncementDraft(null);
-                                            setAnnouncementImageUrl("");
-                                        }}
-                                    >
-                                        Cancel edit
-                                    </ActionButton>
-                                )}
+                                <ActionButton
+                                    type="button"
+                                    className={secondary}
+                                    onClick={() => {
+                                        setAnnouncementEditorOpen(false);
+                                        setAnnouncementDraft(null);
+                                        setAnnouncementImageUrl("");
+                                    }}
+                                >
+                                    Cancel
+                                </ActionButton>
                             </div>
                         </form>
+                            </AdminModal>
+                        )}
                         <article className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-5 shadow-sm">
                             <div className="flex items-center justify-between gap-3">
                                 <div>
@@ -1570,17 +1654,29 @@ export default function Admin() {
                                         Announcements
                                     </h2>
                                 </div>
-                                <ActionButton
-                                    className={secondary}
-                                    onClick={() =>
-                                        runAction("announcements-refresh", () =>
-                                            loadManager("announcements"),
-                                        )
-                                    }
-                                    busy={busy["announcements-refresh"]}
-                                >
-                                    Refresh
-                                </ActionButton>
+                                <div className="flex flex-wrap gap-2">
+                                    <ActionButton
+                                        className={secondary}
+                                        onClick={() => {
+                                            setAnnouncementDraft(null);
+                                            setAnnouncementImageUrl("");
+                                            setAnnouncementEditorOpen(true);
+                                        }}
+                                    >
+                                        New announcement
+                                    </ActionButton>
+                                    <ActionButton
+                                        className={secondary}
+                                        onClick={() =>
+                                            runAction("announcements-refresh", () =>
+                                                loadManager("announcements"),
+                                            )
+                                        }
+                                        busy={busy["announcements-refresh"]}
+                                    >
+                                        Refresh
+                                    </ActionButton>
+                                </div>
                             </div>
                             {loading.announcements ||
                             busy["load-announcements"] ? (
@@ -1617,6 +1713,7 @@ export default function Admin() {
                                                             item.image_url ||
                                                                 "",
                                                         );
+                                                        setAnnouncementEditorOpen(true);
                                                     }}
                                                 >
                                                     Edit
@@ -1725,17 +1822,22 @@ export default function Admin() {
                             </div>
                         </article>
                         {productDraft && (
-                            <ProductEditor
-                                draft={productDraft}
-                                setDraft={setProductDraft}
-                                categories={categories}
-                                sizes={sizes}
-                                previewUrl={previewUrl}
-                                previewValid={previewValid}
-                                saveProduct={saveProduct}
-                                busy={busy["product-save"]}
-                                auth={auth}
-                            />
+                            <AdminModal
+                                label={productDraft.id ? "Edit product" : "Add product"}
+                                onClose={() => setProductDraft(null)}
+                            >
+                                <ProductEditor
+                                    draft={productDraft}
+                                    setDraft={setProductDraft}
+                                    categories={categories}
+                                    sizes={sizes}
+                                    previewUrl={previewUrl}
+                                    previewValid={previewValid}
+                                    saveProduct={saveProduct}
+                                    busy={busy["product-save"]}
+                                    auth={auth}
+                                />
+                            </AdminModal>
                         )}
                         {loading.menu || busy["load-menu"] ? (
                             <div
@@ -2071,6 +2173,45 @@ function HistoryOrderDialog({ order, onClose }) {
     );
 }
 
+function AdminModal({ children, label, onClose }) {
+    const onCloseRef = useRef(onClose);
+    useEffect(() => {
+        onCloseRef.current = onClose;
+    }, [onClose]);
+
+    useEffect(() => {
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        const closeOnEscape = (event) => {
+            if (event.key === "Escape") onCloseRef.current();
+        };
+        window.addEventListener("keydown", closeOnEscape);
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            window.removeEventListener("keydown", closeOnEscape);
+        };
+    }, []);
+
+    return createPortal(
+        <div
+            className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm animate-fade-in sm:p-6"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) onCloseRef.current();
+            }}
+        >
+            <section
+                role="dialog"
+                aria-modal="true"
+                aria-label={label}
+                className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[#b9aa94] bg-[#fbf6ec] shadow-2xl"
+            >
+                {children}
+            </section>
+        </div>,
+        document.body,
+    );
+}
+
 function ProductEditor({
     draft,
     setDraft,
@@ -2094,7 +2235,7 @@ function ProductEditor({
     return (
         <form
             onSubmit={saveProduct}
-            className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-5 shadow-sm"
+            className="rounded-xl bg-[#fbf6ec] p-5 sm:p-7"
         >
             <div className="flex items-center justify-between gap-3">
                 <h3 className="font-serif text-2xl">
@@ -2217,7 +2358,7 @@ function ProductEditor({
                     {draft.variants.map((v, index) => (
                         <div
                             key={index}
-                            className="grid gap-2 rounded-lg border border-[#b9aa94] bg-white/60 p-3 sm:grid-cols-[1fr_0.8fr_1fr_auto_auto]"
+                            className="grid gap-2 rounded-lg border border-[#b9aa94] bg-white/60 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_0.8fr_1fr_auto_auto]"
                         >
                             <label className="text-xs font-medium">
                                 Size

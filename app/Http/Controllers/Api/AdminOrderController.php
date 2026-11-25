@@ -71,6 +71,7 @@ class AdminOrderController extends Controller
             'status' => $order->status,
             'total' => $order->total,
             'created_at' => $order->created_at,
+            'qr_expires_at' => $order->qr_expires_at,
         ]));
     }
 

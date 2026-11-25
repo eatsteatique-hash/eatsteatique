@@ -11,8 +11,8 @@ export default function AnnouncementsSection() {
             ...item,
             date: new Date(item.published_at || item.created_at).toLocaleDateString(),
             category: item.type.replaceAll("_", " "),
-            description: item.body.length > 150 ? `${item.body.slice(0, 147)}…` : item.body,
-            details: item.body,
+            summary: item.body.length > 150 ? `${item.body.slice(0, 147)}…` : item.body,
+            body: item.body,
             image: item.image_url || "",
             imageAlt: item.title,
         })))).catch(() => setAnnouncementError("Announcements are temporarily unavailable."));
@@ -90,7 +90,7 @@ export default function AnnouncementsSection() {
                                     {announcement.title}
                                 </h3>
                                 <p className="mt-2 flex-1 text-xs leading-5 text-[#756557] sm:text-[13px]">
-                                    {announcement.description}
+                                    {announcement.summary}
                                 </p>
                                 <button
                                     type="button"
@@ -140,11 +140,8 @@ export default function AnnouncementsSection() {
                             </div>
                         </div>
                         <div className="overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
-                            <p className="font-serif text-lg leading-7 text-[#3f3028]">
-                                {selectedAnnouncement.description}
-                            </p>
-                            <p className="mt-4 text-sm leading-7 text-[#756557]">
-                                {selectedAnnouncement.details}
+                            <p className="whitespace-pre-line font-serif text-lg leading-7 text-[#3f3028]">
+                                {selectedAnnouncement.body}
                             </p>
                             <button
                                 type="button"
