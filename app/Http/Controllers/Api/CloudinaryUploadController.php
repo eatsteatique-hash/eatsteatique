@@ -57,13 +57,25 @@ class CloudinaryUploadController extends Controller
 
         if (! $response->successful()) {
             $status = $response->status();
-            Log::warning('Cloudinary rejected an image upload.', ['status' => $status]);
+            $providerMessage = $response->json('error.message') ?: $response->header('X-Cld-Error');
+            $providerMessage = is_string($providerMessage)
+                ? trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $providerMessage))
+                : '';
+            $providerMessage = mb_substr($providerMessage, 0, 300);
+            Log::warning('Cloudinary rejected an image upload.', [
+                'status' => $status,
+                'cloudinary_error' => $providerMessage ?: null,
+            ]);
             $message = match ($status) {
                 401 => 'Cloudinary rejected the upload signature. Verify the API key and API secret belong to the configured cloud, then refresh Laravel configuration. Signed uploads do not require an upload preset.',
+                403 => 'Cloudinary denied the upload. Check the client account restrictions, API key permissions, and any configured upload preset.',
                 400 => 'Cloudinary rejected the upload parameters. Check the cloud name and account upload settings.',
                 413 => 'The image is too large for Cloudinary to process.',
                 default => 'Cloudinary could not accept this image (HTTP '.$status.'). Check the Cloudinary account settings.',
             };
+            if ($providerMessage !== '') {
+                $message .= ' Cloudinary details: '.$providerMessage;
+            }
 
             return response()->json(['message' => $message], 502);
         }
