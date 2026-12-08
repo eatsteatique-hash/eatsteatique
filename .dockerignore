@@ -1,0 +1,31 @@
+# Private environment files (including local/testing variants)
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Local-only dependencies, runtime files, and build artifacts
+.git
+.codex
+.agents
+vendor
+node_modules
+storage
+public/hot
+phpunit*.xml
+.phpunit.result.cache
+
+# Local database files and SQL dumps. Keep only the starter data required by DatabaseSeeder.
+coffeeshop
+database/*.sqlite
+database/*.sqlite-*
+**/*.sql
+!docs/coffeeshop_seed_menu.sql
+**/*.sql.gz
+**/*.dump
+**/*.bak
+**/*.backup
+
+# Certificate files should be configured through the runtime image/environment,
+# not copied from a developer machine.
+**/*.pem

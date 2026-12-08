@@ -1,97 +1,98 @@
 # Eats Teatique Cafe Shop System
 
-This guide describes the customer menu, staff counter ordering, the admin order desk, and the Laravel API. It contains no credentials or private environment values.
+A Laravel and React application for the Eats Teatique Cafe website and staff ordering desk. Customers browse the menu and announcements; staff enter counter orders and manage their progress from the admin site.
 
-## What the system does
+## Features
 
-Customers can browse featured products, product descriptions, available options, and prices. They do not place orders on the website; staff enter orders in the authenticated admin site.
+### Customer website (`/`)
 
-Staff can sign in, create counter orders, and send them to the pending queue. A cook can open each order, review its customer and item details, accept it, and move it through preparation. Staff can review History and manage products, categories, variants, announcements, discounts, and images.
+- Homepage sections for the cafe story, menu, location, contact details, and announcements.
+- Featured products, category browsing, and a full menu view.
+- Product descriptions, images, variant prices, and add-on prices.
+- Read-only menu: customers ask staff to place an order. There is no customer cart, checkout, QR code, or pickup-code flow.
+- Published announcements with multiple images.
+
+### Staff admin (`/admin`)
+
+- Admin sign-in and a responsive navigation sidebar.
+- Counter ordering with product search, a current-order basket, and customer name for the queue ticket.
+- Active order queue with search and automatic refresh about every 10 seconds while the Orders page is open. Returning to the tab also refreshes the queue.
+- Order details can be opened from the queue. Staff can accept pending orders and move eligible orders through preparation, ready, and completed, or cancel them where allowed.
+- History page for completed and cancelled orders. Select an entry to open its own full-details dialog.
+- Product, category, variant, discount, and announcement management.
+- Optional signed Cloudinary uploads for product and announcement images.
+
+Order progress is `pending` -> `validated` -> `preparing` -> `ready` -> `completed`. Orders may be cancelled from eligible states. The customer QR and pickup-code system has been removed.
 
 ## Technology
 
-- **Backend:** PHP 8.2+, Laravel 12, Eloquent ORM, Laravel Sanctum bearer tokens.
+- **Backend:** PHP 8.2+, Laravel 12, Eloquent ORM, Laravel Sanctum.
 - **Frontend:** React 19, Inertia React, Vite, Tailwind CSS.
-- **Database:** MySQL or MariaDB for the supplied menu seeder.
-- **Image hosting:** Cloudinary signed image uploads (optional until configured).
+- **Database:** MySQL-compatible database. The supplied menu seeder expects Laravel's MySQL driver.
+- **Image hosting:** Cloudinary signed uploads (optional).
 
-## Main user flows
+## Project map
 
-### Customer menu
-
-1. The homepage loads active categories, available products and options, product descriptions, and published announcements.
-2. Customers can view product details, variant prices, and add-on prices, then tell staff what they would like. Ordering controls are available only in the staff admin site.
-
-### Administrator
-
-1. Sign in at `/admin`. The API returns a Sanctum bearer token that expires after eight hours.
-2. Open **Counter ordering**, add the products and options the customer requests, and enter the name to call.
-3. Counter orders enter the active queue as pending and do not expire while waiting. A cook opens the order, reviews its details, accepts it, then starts preparation.
-4. The active order queue refreshes about every **10 seconds** while the Orders page is open. Returning to the tab refreshes it immediately.
-
-Order progress is `pending` → `validated` → `preparing` → `ready` → `completed`. Orders may be cancelled when allowed by the current state.
-
-## Architecture map
-
-| Location | Responsibility |
+| Location | Purpose |
 |---|---|
-| `routes/web.php` | Serves the customer homepage and `/admin` shell. |
-| `routes/api.php` | Defines the read-only public menu and announcements, and authenticated admin endpoints. |
-| `app/Http/Controllers/Api/` | Implements public menu and announcement responses, admin authentication, order operations, content management, and image uploads. |
-| `app/Services/OrderCreator.php` | Creates orders with server-side pricing and shared order-number generation. |
-| `app/Http/Requests/` | Validates API input. |
-| `app/Http/Resources/` | Shapes menu and announcement responses. |
-| `app/Models/` | Defines the database models and relationships. |
-| `app/Http/Middleware/` | Applies admin access checks and shared security headers. |
-| `routes/console.php` | Defines application console commands. |
-| `database/migrations/` | Defines the database schema. |
-| `database/seeders/` | Loads the supplied menu seed and can create/update the configured admin account. |
+| `routes/web.php` | Serves the customer homepage and `/admin` app shell. |
+| `routes/api.php` | Public menu and announcement APIs, plus authenticated admin APIs. |
+| `app/Http/Controllers/Api/` | Public content, admin authentication, order, catalog, and upload endpoints. |
+| `app/Http/Requests/` | Validates incoming API data. |
+| `app/Http/Resources/` | Shapes public menu and announcement responses. |
+| `app/Services/OrderCreator.php` | Creates orders and calculates prices on the server. |
+| `app/Models/` | Database models and relationships. |
+| `app/Http/Middleware/` | Admin-active checks and request security middleware. |
+| `database/migrations/` | Current database schema and schema updates. |
+| `database/seeders/` | Optional starter menu data and first admin setup. |
 | `resources/js/pages/Home.jsx` | Customer homepage composition. |
-| `resources/js/components/PublicMenuSection.jsx` | Customer-facing product catalog with descriptions and prices, without cart controls. |
-| `resources/js/components/CounterOrdering.jsx` | Staff counter order entry, basket, options, and checkout form. |
-| `resources/js/pages/Admin.jsx` | Admin sign-in, queue, history, and management interface. |
-| `resources/js/pages/Home/` | Customer homepage sections, including announcements. |
-| `resources/js/lib/api.js` | Shared frontend API helper; defaults to same-origin `/api`. |
-| `resources/views/` | Blade entry layouts used to load the React application. |
-| `resources/css/app.css` | Shared Tailwind utilities and animations. |
-| `docs/api.md` | API routes and request/response examples. |
-| `docs/project-structure.md` | More detailed source folder map. |
-| `tests/Feature/` | API and admin content feature checks. |
+| `resources/js/components/PublicMenuSection.jsx` | Customer read-only catalog. |
+| `resources/js/components/CounterOrdering.jsx` | Staff counter-order form and basket. |
+| `resources/js/pages/Admin.jsx` | Admin login, order queue, history, and management screens. |
+| `resources/js/lib/api.js` | Shared API client; uses same-origin `/api` unless `VITE_API_URL` is set. |
+| `resources/views/` | Blade layouts that mount the React application and load built assets. |
+| `resources/css/app.css` | Shared styles and animations. |
+| `docs/api.md` | API routes and request examples. |
+| `docs/project-structure.md` | Detailed source-folder reference. |
 
-## Local setup
+## Local development
 
 ### Requirements
 
-- PHP 8.2 or newer and Composer.
+- PHP 8.2 or newer, Composer, and the PHP extensions required by Laravel, including PDO MySQL.
 - Node.js and npm.
-- MySQL or MariaDB for the supplied menu seed data.
+- A new, empty MySQL-compatible development database for initial setup.
 
-### Prepare a new local database
+### First-time setup
 
-1. Create a **new, empty** development database. Do not point setup or seed commands at a database containing data you need.
-2. This checkout does not include an `.env.example` template. Keep your existing private `.env`; on a fresh clone, create a local `.env` with the required Laravel, database, and admin settings. Never commit it.
-3. Set the local database connection values and the required admin account values in `.env`. Set `APP_TIMEZONE=Asia/Manila` and `DB_TIMEZONE=+08:00` if those match your deployment location.
-4. Install backend and frontend dependencies and create the Laravel application key:
+This checkout does not include a root `.env.example`. Create a local `.env` yourself with the standard Laravel app settings, database connection, and any optional service settings. Keep `.env` private and out of version control.
+
+1. Install dependencies:
 
    ```powershell
    composer install
    npm install
+   ```
+
+2. Configure your local database connection in `.env`, then generate the Laravel application key:
+
+   ```powershell
    php artisan key:generate
    ```
 
-5. For a new, empty database, apply migrations and seed the supplied menu:
+3. For a **new, empty** database, run migrations and load the bundled starter menu:
 
    ```powershell
    php artisan migrate --seed
    ```
 
-The menu seeder uses `docs/coffeeshop_seed_menu.sql` and requires MySQL/MariaDB. The admin seeder creates or updates an admin only when `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` are configured. No admin account is included in this guide.
+The menu seeder reads `docs/coffeeshop_seed_menu.sql`, checks the expected starter row counts, and invokes the admin seeder. To create the first admin during seeding, set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in your environment first. Use a strong password; none is provided in this README. The bundled menu seeder is intended for an empty database and requires a MySQL-compatible connection.
 
-For an existing installation, apply pending schema updates with `php artisan migrate`. This update removes QR/pickup-code columns and scan logs, and previously issued customer tickets will stop working. Do not run `--seed` for this update.
+For an existing database, apply only pending schema changes with `php artisan migrate`. The migration that removes the old QR/pickup-code system drops its related columns and scan log; back up data you need before applying it. Do not run the starter seeder against an existing database unless you intend to load its starter data.
 
-### Run locally
+### Run the app
 
-Use separate terminals from the project directory:
+In separate terminals from the project directory:
 
 ```powershell
 php artisan serve
@@ -101,48 +102,57 @@ php artisan serve
 npm run dev
 ```
 
-Open `/` for the customer site and `/admin` for the admin site. The frontend API helper uses `/api` by default, so the UI and API can share the same origin.
+Open `http://localhost:8000/` for the customer site and `http://localhost:8000/admin` for the staff admin site. The API defaults to same-origin `/api`.
 
-For serving built assets without the Vite development server, build the frontend first:
+To serve built frontend assets without the Vite development server, build them first:
 
 ```powershell
 npm run build
 ```
 
-### Cloudinary image uploads (optional)
+The Blade layouts use Laravel Vite asset loading. A local `public/hot` file makes the app use the Vite development server; remove that file when you want to check the built-asset path.
 
-The server-side upload endpoint expects these `.env` variable names:
+## Render and TiDB notes
+
+- Create a Render **Web Service** using the Docker runtime; the repository's `Dockerfile` builds Vite assets and runs Laravel with Apache. The companion `.dockerignore` keeps local `.env*`, storage data, database dumps, and developer certificate files out of the image build context.
+- Add `APP_KEY`, `APP_URL` (your `https://<service>.onrender.com` address), and the TiDB connection values as Render environment variables. `APP_KEY` can be generated locally with `php artisan key:generate --show`; keep its output private.
+- Use a **MySQL-compatible** TiDB instance. This project is not configured for TiDB's PostgreSQL-compatible mode.
+- Configure the Render service with `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` from TiDB's connection panel. Keep passwords in Render's environment settings, never in this file or frontend variables.
+- TiDB Starter requires TLS for public connections. The Docker image includes the system CA bundle at `/etc/ssl/certs/ca-certificates.crt`; set `MYSQL_ATTR_SSL_CA` to that path in Render. For local Windows development, use the path to a CA certificate file on that computer.
+- Laravel trusts the forwarded headers from Render's proxy so HTTPS requests and generated asset URLs use the public secure scheme.
+- Apply schema changes with `php artisan migrate --force` only when the command is configured to connect to TiDB. Running it locally with localhost settings changes only the local database. Migrations create the schema; use a deliberate data-only export/import if you also need to move selected records from a populated local database.
+- The container does not run migrations or seed data automatically at startup. Build and deploy it first, then run migrations against TiDB before serving the app. Seed only if you intentionally want the bundled starter menu and configured first admin.
+
+## Cloudinary image uploads (optional)
+
+Set these server-side environment variable names to enable signed uploads:
 
 - `CLOUDINARY_CLOUD_NAME`
 - `CLOUDINARY_API_KEY`
 - `CLOUDINARY_API_SECRET`
-- `CLOUDINARY_UPLOAD_PRESET` (optional for the signed upload implementation)
+- `CLOUDINARY_UPLOAD_PRESET` (optional for signed uploads)
 
-Keep the API secret only in the server environment. The admin accepts JPEG, PNG, or WebP images up to 5 MB. Upload requests require admin authentication; returned image URLs must use HTTPS on `res.cloudinary.com`.
+Never put the API secret in frontend code or commit it. Admin uploads accept JPEG, PNG, and WebP files up to 5 MB. The upload endpoint requires an active admin token and only accepts HTTPS Cloudinary image URLs.
 
-## Security and privacy notes
+## Security notes
 
-- Admin endpoints require an active admin bearer token; tokens expire after eight hours.
-- Login and admin actions have rate limits. Order creation is available only to authenticated staff.
-- The API calculates order prices from the current product variants and add-ons; it does not trust client-supplied prices.
-- Cloudinary signing uses the server-side API secret. Never put it in frontend code or commit `.env`.
-- Keep customer names, phone numbers, order notes, and database credentials private.
+- Admin APIs require an active Sanctum bearer token; issued tokens expire after eight hours.
+- Login and admin actions use rate limits.
+- Order creation and totals are handled by the authenticated server; prices are calculated from the current product variants and add-ons.
+- Keep customer names, phone numbers, order notes, database credentials, and service keys private.
 
-## Final testing checklist
+## Manual verification checklist
 
-- [ ] Customer site opens and menu categories, descriptions, options, and images load without showing prices or cart controls.
-- [ ] Staff can add products, sizes, temperatures, and add-ons in **Counter ordering** and see the correct basket total.
-- [ ] Submitting a counter order creates a pending queue entry with the customer name, items, and server-calculated total.
-- [ ] A cook can open the counter order, accept it, and move it to preparation.
-- [ ] The admin queue shows a new order without a manual refresh after the next poll interval.
-- [ ] Admin can validate an eligible order, move it to preparing and ready, then complete or cancel it as allowed.
-- [ ] History opens full details for completed and cancelled orders.
-- [ ] Product/category and announcement create, edit, publish, hide, and delete actions work as intended.
-- [ ] Layouts remain usable at phone, tablet, and desktop widths; dialogs can scroll on short screens.
-- [ ] If Cloudinary is enabled, try both a valid image upload and a rejected file type/oversized image.
+- [ ] Customer site shows featured products, categories, full menu, prices, and published announcements.
+- [ ] Customer menu has no cart or checkout controls.
+- [ ] Staff can sign in and add products, variants, and add-ons to a counter order.
+- [ ] A submitted order appears as pending with its customer name, item details, and server-calculated total.
+- [ ] Staff can accept an order, move it through allowed statuses, and cancel it when allowed.
+- [ ] Queue refreshes automatically while the Orders page is open; History shows completed and cancelled orders with clickable details.
+- [ ] Catalog and announcement management works, including image uploads when Cloudinary is configured.
+- [ ] Customer and admin layouts remain usable on phone, tablet, and desktop sizes.
 
 ## More documentation
 
 - [API routes and examples](docs/api.md)
 - [Project source structure](docs/project-structure.md)
-
