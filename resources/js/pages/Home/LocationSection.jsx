@@ -32,8 +32,8 @@ export default function LocationSection() {
                 </div>
 
                 <div className="grid gap-8 lg:grid-cols-[0.82fr_1.18fr] lg:gap-10">
-                    <div className="flex min-h-[520px] flex-col">
-                        <div className="py-2 pb-7">
+                    <div className="flex min-h-[520px] flex-col overflow-hidden rounded-2xl border border-[#d8c8ad] bg-[#fffaf1] p-5 shadow-sm sm:p-6">
+                        <div className="pb-7">
                             <p className="text-[10px] font-semibold uppercase tracking-[2px] text-[#667650]">
                                 A place to pause
                             </p>
@@ -50,7 +50,7 @@ export default function LocationSection() {
                                 href={directionsUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="mt-6 inline-flex min-h-11 w-fit items-center gap-3 bg-[#35442d] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#526344] focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2"
+                                className="mt-6 inline-flex min-h-11 w-fit items-center gap-3 rounded-xl bg-[#35442d] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#526344] focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2"
                             >
                                 Get Directions
                                 <span aria-hidden="true">↗</span>
@@ -58,7 +58,7 @@ export default function LocationSection() {
                         </div>
 
                         <div
-                            className="relative mt-auto min-h-[230px] flex-1 overflow-hidden bg-[#6c674d] bg-[url('/images/backgrounds/location_pic.webp')] bg-cover bg-[center_58%]"
+                            className="relative mt-auto min-h-[230px] flex-1 overflow-hidden rounded-xl bg-[#6c674d] bg-[url('/images/backgrounds/location_pic.webp')] bg-cover bg-[center_58%]"
                             role="img"
                             aria-label="Outdoor seating at the café at sunset"
                         >
@@ -69,8 +69,8 @@ export default function LocationSection() {
                         </div>
                     </div>
 
-                    <div className="flex min-h-[420px] flex-col border border-[#8b7d69]/45 bg-[#ebe3d5] lg:min-h-[520px]">
-                        <div className="flex items-center justify-between gap-4 border-b border-[#8b7d69]/35 px-4 py-3 sm:px-5">
+                    <div className="flex min-h-[420px] flex-col overflow-hidden rounded-2xl border border-[#d8c8ad] bg-[#fffaf1] shadow-sm lg:min-h-[520px]">
+                        <div className="flex items-center justify-between gap-4 border-b border-[#d8c8ad] bg-[#fffaf1] px-4 py-3 sm:px-5">
                             <p className="text-[10px] font-semibold uppercase tracking-[1.8px] text-[#536044]">
                                 Map &amp; surroundings
                             </p>

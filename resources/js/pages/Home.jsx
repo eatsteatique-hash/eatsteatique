@@ -1,26 +1,14 @@
-import { useState } from "react";
 import MainLayout from "../layouts/MainLayout";
 import FeatureCards from "../components/FeatureCards";
-import MenuSection from "../components/MenuSection";
+import PublicMenuSection from "../components/PublicMenuSection";
 import AboutSection from "./Home/AboutSection";
 import LocationSection from "./Home/LocationSection";
 import ContactSection from "./Home/ContactSection";
 import AnnouncementsSection from "./Home/AnnouncementsSection";
 
 export default function Home() {
-    const [cart, setCart] = useState({});
-    const [menuView, setMenuView] = useState("menu");
-    const cartCount = Object.values(cart).reduce(
-        (count, quantity) => count + quantity,
-        0,
-    );
-
-    function openBasket() {
-        setMenuView("basket");
-    }
-
     return (
-        <MainLayout cartCount={cartCount} onBasketClick={openBasket}>
+        <MainLayout>
             <div id="home" className="scroll-mt-14">
                 <section
                     id="home-hero"
@@ -60,13 +48,8 @@ export default function Home() {
 
             <AboutSection />
 
-            <div className="bg-[#f5eddf] bg-[url('/images/backgrounds/bg.webp')] bg-cover bg-center bg-fixed bg-no-repeat max-[640px]:bg-scroll">
-                <MenuSection
-                    cart={cart}
-                    onCartChange={setCart}
-                    view={menuView}
-                    onViewChange={setMenuView}
-                />
+            <div className="customer-content-texture">
+                <PublicMenuSection />
 
                 <LocationSection />
 

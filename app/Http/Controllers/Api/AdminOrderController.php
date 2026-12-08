@@ -4,43 +4,67 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ApplyDiscountRequest;
-use App\Http\Requests\ScanOrderRequest;
 use App\Http\Requests\StorePaymentRequest;
+use App\Http\Requests\StoreOrderRequest;
 use App\Http\Requests\UpdateOrderStatusRequest;
 use App\Models\Discount;
 use App\Models\Order;
-use App\Models\OrderScan;
 use App\Models\Payment;
+use App\Services\OrderCreator;
 use Illuminate\Http\Request;
 
 class AdminOrderController extends Controller
 {
     private function full(Order $o): array
     {
-        return ['id' => $o->id, 'order_number' => $o->order_number, 'pickup_code' => $o->pickup_code, 'customer_name' => $o->customer_name, 'customer_phone' => $o->customer_phone, 'order_type' => $o->order_type, 'status' => $o->status, 'notes' => $o->notes, 'qr_expires_at' => $o->qr_expires_at, 'validated_at' => $o->validated_at, 'items' => $o->items->map(fn ($i) => ['product_name' => $i->product_name, 'size_label' => $i->size_label, 'temperature' => $i->temperature, 'quantity' => $i->quantity, 'unit_price' => $i->unit_price, 'line_total' => $i->line_total, 'notes' => $i->notes, 'addons' => $i->addons->map(fn ($a) => ['addon_name' => $a->addon_name, 'price' => $a->price, 'quantity' => $a->quantity])]), 'subtotal' => $o->subtotal, 'discount_amount' => $o->discount_amount, 'total' => $o->total, 'created_at' => $o->created_at];
+        return [
+            'id' => $o->id,
+            'order_number' => $o->order_number,
+            'customer_name' => $o->customer_name,
+            'customer_phone' => $o->customer_phone,
+            'order_type' => $o->order_type,
+            'source' => $o->source,
+            'status' => $o->status,
+            'notes' => $o->notes,
+            'validated_at' => $o->validated_at,
+            'items' => $o->items->map(fn ($i) => [
+                'product_name' => $i->product_name,
+                'size_label' => $i->size_label,
+                'temperature' => $i->temperature,
+                'quantity' => $i->quantity,
+                'unit_price' => $i->unit_price,
+                'line_total' => $i->line_total,
+                'notes' => $i->notes,
+                'addons' => $i->addons->map(fn ($a) => [
+                    'addon_name' => $a->addon_name,
+                    'price' => $a->price,
+                    'quantity' => $a->quantity,
+                ]),
+            ]),
+            'subtotal' => $o->subtotal,
+            'discount_amount' => $o->discount_amount,
+            'total' => $o->total,
+            'created_at' => $o->created_at,
+        ];
     }
 
-    public function scan(ScanOrderRequest $r)
+    public function createCounterOrder(StoreOrderRequest $request, OrderCreator $orderCreator)
     {
-        $token = $r->token;
-        $o = Order::with('items.addons')->where('qr_token', $token)->first();
-        $now = now();
-        $result = ! $o ? 'not_found' : ($o->status === 'cancelled' ? 'cancelled' : (($o->qr_expires_at && $o->qr_expires_at->lte($now) && $o->status === 'pending') || $o->status === 'expired' ? 'expired' : ($o->validated_at || $o->status !== 'pending' ? 'already_validated' : 'valid')));
-        OrderScan::create(['order_id' => $o?->id, 'scanned_token' => substr($token, 0, 12), 'scanned_by' => $r->user()->id, 'result' => $result]);
+        $order = $orderCreator->create($request->validated(), 'counter');
 
-        return response()->json(['scan_result' => $result, 'can_validate' => $result === 'valid', 'order' => $o ? $this->full($o) : null]);
+        return response()->json(['data' => $this->full($order)], 201);
     }
 
     public function validateOrder(Request $r, Order $order)
     {
         $now = now();
-        $updated = Order::whereKey($order->id)->where('status', 'pending')->whereNull('validated_at')->where(fn ($q) => $q->whereNull('qr_expires_at')->orWhere('qr_expires_at', '>', $now))->update(['status' => 'validated', 'validated_at' => $now, 'validated_by' => $r->user()->id, 'updated_at' => $now]);
+        $updated = Order::whereKey($order->id)->where('status', 'pending')->whereNull('validated_at')->update(['status' => 'validated', 'validated_at' => $now, 'validated_by' => $r->user()->id, 'updated_at' => $now]);
         $order->refresh()->load('items.addons');
         if ($updated === 1) {
             return response()->json(['data' => $this->full($order)]);
         }
 
-        $reason = $order->status === 'cancelled' ? 'cancelled' : (($order->status === 'expired' || ($order->qr_expires_at && $order->qr_expires_at->lte($now))) ? 'expired' : 'already_validated');
+        $reason = in_array($order->status, ['cancelled', 'expired'], true) ? $order->status : 'already_validated';
 
         return response()->json(['message' => 'Order could not be validated.', 'reason' => $reason, 'order' => $this->full($order)], 409);
     }
@@ -60,7 +84,9 @@ class AdminOrderController extends Controller
         }
         if ($r->filled('search')) {
             $search = $r->query('search');
-            $q->where(fn ($x) => $x->where('order_number', 'like', '%'.$search.'%')->orWhere('pickup_code', $search));
+            $q->where(fn ($query) => $query
+                ->where('order_number', 'like', '%'.$search.'%')
+                ->orWhere('customer_name', 'like', '%'.$search.'%'));
         }
 
         $perPage = min(max($r->integer('per_page', 20), 1), 100);
@@ -68,25 +94,12 @@ class AdminOrderController extends Controller
         return response()->json($q->orderByDesc('created_at')->paginate($perPage)->through(fn ($order) => [
             'id' => $order->id,
             'order_number' => $order->order_number,
+            'customer_name' => $order->customer_name,
+            'source' => $order->source,
             'status' => $order->status,
             'total' => $order->total,
             'created_at' => $order->created_at,
-            'qr_expires_at' => $order->qr_expires_at,
         ]));
-    }
-
-    public function findByPickupCode(string $code)
-    {
-        if (! preg_match('/^\d{6}$/', $code)) {
-            return response()->json(['message' => 'Enter a six-digit pickup code.'], 422);
-        }
-
-        $order = Order::with('items.addons')->where('pickup_code', $code)->first();
-        if (! $order) {
-            return response()->json(['message' => 'No order was found for that pickup code.'], 404);
-        }
-
-        return response()->json(['data' => $this->full($order)]);
     }
 
     public function show(Order $order)

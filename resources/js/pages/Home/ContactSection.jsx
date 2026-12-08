@@ -27,7 +27,7 @@ export default function ContactSection() {
                     <p className="text-sm leading-6 text-[#756557]">Have a question, suggestion, or just want to say hello? We&apos;re always here and would love to connect with you.</p>
                 </div>
                 <div className="grid gap-5 md:grid-cols-[1.18fr_0.92fr]">
-                    <div className="flex min-h-[280px] flex-col items-start justify-center border border-[#8b7d69]/40 bg-[#f5eddf]/60 p-5 sm:p-8">
+                    <div className="flex min-h-[280px] flex-col items-start justify-center rounded-2xl border border-[#d8c8ad] bg-[#fffaf1] p-5 shadow-sm sm:p-8">
                         <p className="font-serif text-2xl text-[#201a15]">We&apos;re happy to help.</p>
                         <p className="mt-2 max-w-md text-sm leading-6 text-[#756557]">Send us a message and we&apos;ll get back to you as soon as we can.</p>
                         <a href={facebookPageUrl} target="_blank" rel="noopener noreferrer" aria-label="Message Eats Teatique Cafe on Messenger (opens in a new tab)" className="mt-6 inline-flex min-h-12 items-center gap-3 bg-[#536044] px-6 py-3 font-serif text-sm font-semibold text-white transition-colors hover:bg-[#35442d] focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2">
@@ -36,8 +36,8 @@ export default function ContactSection() {
                         </a>
                     </div>
                     <div className="flex flex-col gap-2.5">
-                        {contactDetails.map((detail) => <div key={detail.label} className="flex min-h-[76px] items-center gap-4 border border-[#8b7d69]/40 bg-[#f5eddf]/60 px-4 py-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#536044]/10 text-[#536044]"><ContactIcon name={detail.icon} /></span><div><h3 className="text-[9px] font-semibold uppercase tracking-[1.8px] text-[#756557]">{detail.label}</h3><p className="mt-1 text-sm leading-5 text-[#756557]">{detail.text}</p></div></div>)}
-                        <figure className="border border-[#8b7d69]/40 bg-[#f5eddf]/60 p-1"><img src="/images/backgrounds/location_pic.webp" alt="Eaststeatique Cafe outdoor dining area" className="h-[174px] w-full object-cover object-center" /><figcaption className="px-1 pt-1 font-serif text-xs italic text-[#756557]">A warm welcome awaits</figcaption></figure>
+                        {contactDetails.map((detail) => <div key={detail.label} className="flex min-h-[76px] items-center gap-4 rounded-xl border border-[#dfd1ba] bg-[#fffaf1] px-4 py-3 shadow-sm"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#536044]/10 text-[#536044]"><ContactIcon name={detail.icon} /></span><div className="min-w-0"><h3 className="text-[9px] font-semibold uppercase tracking-[1.8px] text-[#756557]">{detail.label}</h3><p className="mt-1 break-words text-sm leading-5 text-[#5f5448]">{detail.text}</p></div></div>)}
+                        <figure className="overflow-hidden rounded-xl border border-[#d8c8ad] bg-[#fffaf1] p-1 shadow-sm"><img src="/images/backgrounds/location_pic.webp" alt="Eaststeatique Cafe outdoor dining area" className="h-[174px] w-full rounded-lg object-cover object-center" /><figcaption className="px-2 pt-2 pb-1 font-serif text-xs italic text-[#756557]">A warm welcome awaits</figcaption></figure>
                     </div>
                 </div>
             </div>

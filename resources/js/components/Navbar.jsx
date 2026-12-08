@@ -10,7 +10,7 @@ const links = [
     { label: "ANNOUNCEMENT", href: "#announcement" },
 ];
 
-export default function Navbar({ cartCount = 0, onBasketClick = () => {} }) {
+export default function Navbar() {
     const [menuOpen, setMenuOpen] = useState(false);
 
     function closeMenu() {
@@ -55,34 +55,6 @@ export default function Navbar({ cartCount = 0, onBasketClick = () => {} }) {
                 <div className="ml-auto flex items-center gap-2 min-[901px]:ml-0">
                     <button
                         type="button"
-                        onClick={onBasketClick}
-                        className="relative inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#f4ebd3]/50 px-2 py-1.5 font-sans text-[9px] font-medium uppercase text-[#f9f5e9] transition-colors hover:bg-white/10"
-                        aria-label={`Open basket with ${cartCount} items`}
-                    >
-                        <svg
-                            className="h-[14px] w-[14px] fill-none stroke-current stroke-[1.7]"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                        >
-                            <path
-                                d="M5 8h14l1 12H4L5 8Z"
-                                strokeLinejoin="round"
-                            />
-                            <path
-                                d="M9 9V6a3 3 0 0 1 6 0v3"
-                                strokeLinecap="round"
-                            />
-                        </svg>
-                        <span className="hidden min-[420px]:inline">
-                            Basket
-                        </span>
-                        <span className="grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#e6c66b] px-1 text-[9px] font-semibold text-[#17190f]">
-                            {cartCount}
-                        </span>
-                    </button>
-
-                    <button
-                        type="button"
                         onClick={() => setMenuOpen((open) => !open)}
                         className="grid h-9 w-9 shrink-0 place-items-center rounded border border-[#f4ebd3]/50 text-[#f9f5e9] transition-colors hover:bg-white/10 min-[901px]:hidden"
                         aria-label={
@@ -113,18 +85,18 @@ export default function Navbar({ cartCount = 0, onBasketClick = () => {} }) {
             </nav>
 
             {menuOpen && (
-                <div className="absolute inset-x-0 top-full border-b border-[#f4ebd3]/20 bg-[#1e2b14]/95 px-[5%] py-2 shadow-lg min-[901px]:hidden">
+                <div className="absolute inset-x-0 top-full border-b border-[#f4ebd3]/20 bg-[#1e2b14]/75 px-3 py-3 shadow-[0_18px_35px_rgba(15,20,10,0.35)] backdrop-blur-[5px] min-[901px]:hidden sm:px-[5%]">
                     <nav
                         id="mobile-navigation"
                         aria-label="Mobile navigation"
-                        className="mx-auto flex max-w-[1440px] flex-col"
+                        className="mx-auto grid max-w-[1440px] grid-cols-2 gap-2"
                     >
                         {links.map((link) => (
                             <a
                                 key={link.href}
                                 href={link.href}
                                 onClick={closeMenu}
-                                className="border-b border-[#f4ebd3]/10 py-3 font-sans text-xs font-medium uppercase tracking-[1px] text-[#f9f5e9] transition-colors last:border-0 hover:text-[#e6c66b]"
+                                className="flex min-h-12 items-center rounded-xl border border-[#f4ebd3]/15 bg-white/[0.06] px-3 py-2 font-sans text-[10px] font-semibold uppercase tracking-[0.08em] text-[#f9f5e9] transition duration-200 hover:border-[#e6c66b]/60 hover:bg-[#e6c66b]/10 hover:text-[#f5d984] focus:outline-none focus:ring-2 focus:ring-[#e6c66b]/70 active:scale-[0.98] sm:px-4 sm:text-xs"
                             >
                                 {link.label}
                             </a>

@@ -19,6 +19,8 @@ class UpdateAnnouncementRequest extends FormRequest
             'body' => ['sometimes', 'required', 'string'],
             'type' => ['sometimes', 'in:news,promo,menu_update,closure'],
             'image_url' => ['nullable', 'url', 'max:255', new AllowedImageHost],
+            'image_urls' => ['sometimes', 'array', 'max:30'],
+            'image_urls.*' => ['required', 'url', 'max:255', new AllowedImageHost],
             'is_pinned' => ['sometimes', 'boolean'],
             'is_published' => ['sometimes', 'boolean'],
             'published_at' => ['nullable', 'date'],

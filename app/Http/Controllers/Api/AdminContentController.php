@@ -12,6 +12,7 @@ use App\Http\Requests\UpdateAnnouncementRequest;
 use App\Http\Requests\UpdateCategoryRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Http\Requests\UpdateVariantRequest;
+use App\Http\Resources\MenuCategoryResource;
 use App\Models\Announcement;
 use App\Models\Category;
 use App\Models\Discount;
@@ -22,6 +23,19 @@ use Illuminate\Support\Facades\DB;
 
 class AdminContentController extends Controller
 {
+    public function counterMenu()
+    {
+        $rows = Category::where('is_active', 1)->with([
+            'products' => fn ($query) => $query->where('is_available', 1)
+                ->whereHas('variants', fn ($variants) => $variants->where('is_available', 1))
+                ->with(['variants' => fn ($variants) => $variants->where('is_available', 1)->with('size')->orderBy('id')])
+                ->orderBy('sort_order'),
+            'addons' => fn ($query) => $query->where('is_active', 1),
+        ])->orderBy('display_order')->get();
+
+        return MenuCategoryResource::collection($rows)->additional(['success' => true]);
+    }
+
     public function announcements()
     {
         return response()->json(['data' => Announcement::orderByDesc('created_at')->paginate(20)]);

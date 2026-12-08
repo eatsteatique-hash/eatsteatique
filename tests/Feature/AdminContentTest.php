@@ -114,7 +114,7 @@ class AdminContentTest extends TestCase
         $payload = $this->productPayload($category, $size, ['image_url' => 'https://res.cloudinary.com/cafe/product.jpg']);
         $created = $this->postJson('/api/admin/products', $payload)->assertCreated()->json('data');
         $this->assertCount(1, $created['variants']);
-        $order = Order::create(['order_number' => '20261020-0001', 'customer_name' => 'Guest', 'order_type' => 'takeout', 'status' => 'pending', 'qr_token' => str_repeat('b', 64), 'subtotal' => '120.00', 'discount_amount' => '0.00', 'total' => '120.00']);
+        $order = Order::create(['order_number' => '20261020-0001', 'customer_name' => 'Guest', 'order_type' => 'takeout', 'status' => 'pending', 'subtotal' => '120.00', 'discount_amount' => '0.00', 'total' => '120.00']);
         $line = OrderItem::create(['order_id' => $order->id, 'variant_id' => $created['variants'][0]['id'], 'product_name' => 'Iced Latte', 'size_label' => 'Medium', 'temperature' => 'none', 'quantity' => 1, 'unit_price' => '120.00', 'line_total' => '120.00']);
         $this->patchJson('/api/admin/products/'.$created['id'], ['name' => 'Updated Latte', 'variants' => [['size_id' => $size->id, 'temperature' => 'none', 'price' => '145.00', 'is_available' => true]]])->assertOk()->assertJsonPath('data.name', 'Updated Latte')->assertJsonPath('data.variants.0.price', '145.00');
         $this->assertDatabaseHas('order_items', ['id' => $line->id, 'variant_id' => $created['variants'][0]['id'], 'product_name' => 'Iced Latte', 'unit_price' => '120.00', 'line_total' => '120.00']);
@@ -138,10 +138,10 @@ class AdminContentTest extends TestCase
         [$category, $size] = $this->fixtures();
         $product = Product::create(['category_id' => $category->id, 'name' => 'Latte']);
         $variant = ProductVariant::create(['product_id' => $product->id, 'size_id' => $size->id, 'temperature' => 'none', 'price' => '89.00']);
-        $order = Order::create(['order_number' => '20261020-0001', 'customer_name' => 'Guest', 'order_type' => 'takeout', 'status' => 'pending', 'qr_token' => str_repeat('a', 64), 'subtotal' => '89.00', 'discount_amount' => '0.00', 'total' => '89.00']);
+        $order = Order::create(['order_number' => '20261020-0001', 'customer_name' => 'Guest', 'order_type' => 'takeout', 'status' => 'pending', 'subtotal' => '89.00', 'discount_amount' => '0.00', 'total' => '89.00']);
         $line = OrderItem::create(['order_id' => $order->id, 'variant_id' => $variant->id, 'product_name' => 'Latte', 'size_label' => 'Medium', 'temperature' => 'none', 'quantity' => 1, 'unit_price' => '89.00', 'line_total' => '89.00']);
         $this->deleteJson('/api/admin/products/'.$product->id)->assertOk();
         $this->assertDatabaseHas('order_items', ['id' => $line->id, 'variant_id' => null, 'product_name' => 'Latte', 'unit_price' => '89.00', 'line_total' => '89.00']);
-        $this->getJson('/api/orders/'.$order->qr_token)->assertOk()->assertJsonPath('data.items.0.product_name', 'Latte')->assertJsonPath('data.items.0.unit_price', '89.00');
+        $this->getJson('/api/admin/orders/'.$order->id)->assertOk()->assertJsonPath('data.items.0.product_name', 'Latte')->assertJsonPath('data.items.0.unit_price', '89.00');
     }
 }

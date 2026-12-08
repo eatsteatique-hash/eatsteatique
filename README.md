@@ -1,12 +1,12 @@
 # Eats Teatique Cafe Shop System
 
-This guide describes the customer ordering site, the admin order desk, the Laravel API, and how to run and check the system locally. It contains no credentials or private environment values.
+This guide describes the customer menu, staff counter ordering, the admin order desk, and the Laravel API. It contains no credentials or private environment values.
 
 ## What the system does
 
-Customers can browse the menu, choose product variants and add-ons, add items to a basket, and place a takeout or dine-in order. Checkout returns an order ticket with a six-digit pickup code and a QR code. Customers can reopen active tickets and follow their order status.
+Customers can browse featured products, product descriptions, available options, and prices. They do not place orders on the website; staff enter orders in the authenticated admin site.
 
-Administrators can sign in, see and refresh the active queue, find orders by QR code, pickup code, or order number, review full order details, validate orders, update their progress, and cancel eligible orders. The History page contains completed and cancelled orders. Admins can also manage products, categories, variants, announcements, discounts, and product or announcement images.
+Staff can sign in, create counter orders, and send them to the pending queue. A cook can open each order, review its customer and item details, accept it, and move it through preparation. Staff can review History and manage products, categories, variants, announcements, discounts, and images.
 
 ## Technology
 
@@ -14,46 +14,41 @@ Administrators can sign in, see and refresh the active queue, find orders by QR 
 - **Frontend:** React 19, Inertia React, Vite, Tailwind CSS.
 - **Database:** MySQL or MariaDB for the supplied menu seeder.
 - **Image hosting:** Cloudinary signed image uploads (optional until configured).
-- **QR display:** React QR code component; the QR contains the private order lookup token.
 
 ## Main user flows
 
-### Customer
+### Customer menu
 
-1. The homepage loads active categories, available products and variants, and published announcements.
-2. The customer selects products, sizes, temperatures, and available add-ons, then reviews the basket.
-3. Checkout collects the customer name, optional phone, pickup type, and optional notes. Prices are calculated and validated on the server.
-4. The system creates a pending order and returns an order number, six-digit pickup code, QR token, expiry time, item details, and totals.
-5. The browser keeps active order tokens locally so the customer can return to active tickets on that browser. Order status refreshes about every **10 seconds** while active tickets are open and the tab is visible.
-
-The six-digit pickup code is for staff lookup. The QR token is the credential used for public order lookup and should not be shared publicly.
+1. The homepage loads active categories, available products and options, product descriptions, and published announcements.
+2. Customers can view product details, variant prices, and add-on prices, then tell staff what they would like. Ordering controls are available only in the staff admin site.
 
 ### Administrator
 
 1. Sign in at `/admin`. The API returns a Sanctum bearer token that expires after eight hours.
-2. The active order queue refreshes about every **10 seconds** while the Orders page is open. Returning to the tab refreshes it immediately.
-3. Open an order to review its full details. Staff can also scan its QR or enter the pickup code or order number.
-4. Validate a pending order, move it through preparation and ready, then mark it completed. Eligible orders can be cancelled.
-5. Completed and cancelled orders are available in History. Product, category, and announcement changes are managed in their own admin pages.
+2. Open **Counter ordering**, add the products and options the customer requests, and enter the name to call.
+3. Counter orders enter the active queue as pending and do not expire while waiting. A cook opens the order, reviews its details, accepts it, then starts preparation.
+4. The active order queue refreshes about every **10 seconds** while the Orders page is open. Returning to the tab refreshes it immediately.
 
-Order progress is `pending` → `validated` → `preparing` → `ready` → `completed`. Orders may be cancelled when allowed by the current state. A pending order's QR/pickup code can expire without deleting the order record; expired orders remain available for staff review.
+Order progress is `pending` → `validated` → `preparing` → `ready` → `completed`. Orders may be cancelled when allowed by the current state.
 
 ## Architecture map
 
 | Location | Responsibility |
 |---|---|
 | `routes/web.php` | Serves the customer homepage and `/admin` shell. |
-| `routes/api.php` | Defines public menu, announcement, checkout, and authenticated admin endpoints. |
-| `app/Http/Controllers/Api/` | Implements public ordering, admin authentication, order operations, content management, and image uploads. |
+| `routes/api.php` | Defines the read-only public menu and announcements, and authenticated admin endpoints. |
+| `app/Http/Controllers/Api/` | Implements public menu and announcement responses, admin authentication, order operations, content management, and image uploads. |
+| `app/Services/OrderCreator.php` | Creates orders with server-side pricing and shared order-number generation. |
 | `app/Http/Requests/` | Validates API input. |
-| `app/Http/Resources/` | Shapes menu, announcement, and customer order responses. |
+| `app/Http/Resources/` | Shapes menu and announcement responses. |
 | `app/Models/` | Defines the database models and relationships. |
 | `app/Http/Middleware/` | Applies admin access checks and shared security headers. |
-| `routes/console.php` | Defines the order expiry command and five-minute schedule. |
+| `routes/console.php` | Defines application console commands. |
 | `database/migrations/` | Defines the database schema. |
 | `database/seeders/` | Loads the supplied menu seed and can create/update the configured admin account. |
 | `resources/js/pages/Home.jsx` | Customer homepage composition. |
-| `resources/js/components/MenuSection.jsx` | Product menu, basket, checkout, order tickets, and customer status display. |
+| `resources/js/components/PublicMenuSection.jsx` | Customer-facing product catalog with descriptions and prices, without cart controls. |
+| `resources/js/components/CounterOrdering.jsx` | Staff counter order entry, basket, options, and checkout form. |
 | `resources/js/pages/Admin.jsx` | Admin sign-in, queue, history, and management interface. |
 | `resources/js/pages/Home/` | Customer homepage sections, including announcements. |
 | `resources/js/lib/api.js` | Shared frontend API helper; defaults to same-origin `/api`. |
@@ -92,6 +87,8 @@ Order progress is `pending` → `validated` → `preparing` → `ready` → `com
 
 The menu seeder uses `docs/coffeeshop_seed_menu.sql` and requires MySQL/MariaDB. The admin seeder creates or updates an admin only when `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` are configured. No admin account is included in this guide.
 
+For an existing installation, apply pending schema updates with `php artisan migrate`. This update removes QR/pickup-code columns and scan logs, and previously issued customer tickets will stop working. Do not run `--seed` for this update.
+
 ### Run locally
 
 Use separate terminals from the project directory:
@@ -123,33 +120,22 @@ The server-side upload endpoint expects these `.env` variable names:
 
 Keep the API secret only in the server environment. The admin accepts JPEG, PNG, or WebP images up to 5 MB. Upload requests require admin authentication; returned image URLs must use HTTPS on `res.cloudinary.com`.
 
-## Order expiry
-
-The default QR expiry is 120 minutes (`QR_EXPIRY_MINUTES`). The `orders:expire` command marks pending orders with expired QR codes as expired, and Laravel schedules it every five minutes. In local development, run the scheduler in another terminal if you want scheduled expiry to run:
-
-```powershell
-php artisan schedule:work
-```
-
 ## Security and privacy notes
 
 - Admin endpoints require an active admin bearer token; tokens expire after eight hours.
-- Login, checkout, public order lookup, and admin actions have rate limits.
+- Login and admin actions have rate limits. Order creation is available only to authenticated staff.
 - The API calculates order prices from the current product variants and add-ons; it does not trust client-supplied prices.
-- Public order lookup requires the high-entropy QR token. The six-digit pickup code is intended for authenticated staff lookup, not public access.
 - Cloudinary signing uses the server-side API secret. Never put it in frontend code or commit `.env`.
-- Keep customer names, phone numbers, order notes, database credentials, and QR tokens private.
+- Keep customer names, phone numbers, order notes, and database credentials private.
 
 ## Final testing checklist
 
-- [ ] Customer site opens and menu categories, products, prices, and images load.
-- [ ] Product variant and add-on selection updates the basket totals correctly.
-- [ ] Checkout creates one order with the correct customer details, items, total, pickup code, and QR ticket.
+- [ ] Customer site opens and menu categories, descriptions, options, and images load without showing prices or cart controls.
+- [ ] Staff can add products, sizes, temperatures, and add-ons in **Counter ordering** and see the correct basket total.
+- [ ] Submitting a counter order creates a pending queue entry with the customer name, items, and server-calculated total.
+- [ ] A cook can open the counter order, accept it, and move it to preparation.
 - [ ] The admin queue shows a new order without a manual refresh after the next poll interval.
-- [ ] Admin lookup works by QR, six-digit pickup code, and order number.
 - [ ] Admin can validate an eligible order, move it to preparing and ready, then complete or cancel it as allowed.
-- [ ] The customer ticket shows pending in yellow, preparing in orange, and ready in green, and picks up admin status changes within the polling interval.
-- [ ] Expired QR/pickup codes are identified while the admin can still review the order.
 - [ ] History opens full details for completed and cancelled orders.
 - [ ] Product/category and announcement create, edit, publish, hide, and delete actions work as intended.
 - [ ] Layouts remain usable at phone, tablet, and desktop widths; dialogs can scroll on short screens.

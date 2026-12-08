@@ -30,8 +30,4 @@ class User extends Authenticatable
         return $this->hasMany(Announcement::class, 'created_by');
     }
 
-    public function scans()
-    {
-        return $this->hasMany(OrderScan::class, 'scanned_by');
-    }
 }

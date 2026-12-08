@@ -10,17 +10,14 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/menu', [PublicController::class, 'menu']);
 Route::get('/announcements', [PublicController::class, 'announcements']);
-Route::post('/orders', [PublicController::class, 'createOrder'])->middleware('throttle:orders');
-Route::get('/orders/{token}', [PublicController::class, 'showOrder'])->middleware('throttle:order-lookup');
-Route::patch('/orders/{token}/cancel', [PublicController::class, 'cancelOrder'])->middleware('throttle:order-lookup');
 Route::prefix('admin')->group(function () {
     Route::post('/auth/login', [AdminAuthController::class, 'login'])->middleware('throttle:admin-login');
     Route::middleware(['auth:sanctum', EnsureAdminIsActive::class, 'throttle:admin-actions'])->group(function () {
         Route::post('/auth/logout', [AdminAuthController::class, 'logout']);
         Route::get('/auth/me', [AdminAuthController::class, 'me']);
         Route::post('/cloudinary/upload', [CloudinaryUploadController::class, 'store']);
-        Route::post('/orders/scan', [AdminOrderController::class, 'scan']);
-        Route::get('/orders/pickup-code/{code}', [AdminOrderController::class, 'findByPickupCode']);
+        Route::get('/counter-menu', [AdminContentController::class, 'counterMenu']);
+        Route::post('/counter-orders', [AdminOrderController::class, 'createCounterOrder']);
         Route::post('/orders/{order}/validate', [AdminOrderController::class, 'validateOrder']);
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{order}', [AdminOrderController::class, 'show']);

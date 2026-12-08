@@ -1,14 +1,19 @@
-
 export default function AboutSection() {
     return (
         <section
             id="about"
-            className="relative isolate flex min-h-[620px] scroll-mt-14 items-center bg-[#f4ead8] bg-[url('/images/backgrounds/botanical-paper.webp')] bg-cover bg-center max-[1023px]:min-h-0 max-[1023px]:flex-col"
+            className="relative isolate flex min-h-[620px] scroll-mt-14 items-center bg-[#f4ead8] bg-[url('/images/backgrounds/botanical-paper.webp')] bg-cover bg-center max-[767px]:bg-none max-[767px]:bg-[#f2e5c9] max-[1023px]:min-h-0 max-[1023px]:flex-col"
         >
-            <div className="relative z-10 w-full px-5 py-24 sm:px-8 lg:w-[49%] lg:py-28 lg:pr-8 lg:pl-[7vw] max-[1023px]:pt-[100px] max-[1023px]:pb-[60px]">
-                <p className="mb-3 font-serif text-xs uppercase tracking-[3px] text-[#77835b]">
-                    Our story
-                </p>
+            <div className="about-content-panel relative z-10 w-full px-5 py-24 text-[#201a15] sm:px-8 lg:w-[49%] lg:py-28 lg:pr-8 lg:pl-[7vw]">
+                <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#71815a]/30 bg-[#fffaf1]/90 px-4 py-2 shadow-sm">
+                    <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full bg-[#71815a]"
+                    />
+                    <p className="font-serif text-xs font-semibold uppercase tracking-[0.22em] text-[#536137]">
+                        Our story
+                    </p>
+                </div>
 
                 <h1 className="font-serif text-5xl leading-tight sm:text-6xl">
                     About Us
@@ -19,10 +24,10 @@ export default function AboutSection() {
                 </h2>
 
                 <p className="mt-4 max-w-[440px] font-serif text-base leading-[1.4] sm:text-lg">
-                    Eatsteatique Cafe is a modern café inspired by nature,
-                    where great coffee, good food, and a relaxing atmosphere
-                    come together. We aim to create a space where everyone
-                    feels at home.
+                    Eatsteatique Cafe is a modern café inspired by nature, where
+                    great coffee, good food, and a relaxing atmosphere come
+                    together. We aim to create a space where everyone feels at
+                    home.
                 </p>
 
                 <a
@@ -33,7 +38,6 @@ export default function AboutSection() {
                     <span aria-hidden="true">→</span>
                 </a>
             </div>
-
         </section>
     );
 }

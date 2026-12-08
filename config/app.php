@@ -66,7 +66,6 @@ return [
     */
 
     'timezone' => env('APP_TIMEZONE', 'Asia/Manila'),
-    'qr_expiry_minutes' => (int) env('QR_EXPIRY_MINUTES', 120),
 
     /*
     |--------------------------------------------------------------------------

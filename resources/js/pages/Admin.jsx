@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Scanner } from "@yudiel/react-qr-scanner";
 import { api } from "../lib/api";
+import CounterOrdering from "../components/CounterOrdering";
 
 const tokenKey = "coffee-admin-token";
+const formatOrderNumber = (orderNumber) => {
+    const [date, sequence] = String(orderNumber || "").split("-");
+    return /^\d{8}$/.test(date) && sequence
+        ? `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)} / ${sequence}`
+        : orderNumber;
+};
+const formatOrderTicket = (order) =>
+    order?.customer_name?.trim() || formatOrderNumber(order?.order_number);
 const money = (amount) =>
     new Intl.NumberFormat("en-PH", {
         style: "currency",
@@ -44,35 +52,46 @@ function ImagePreview({ url, alt }) {
         </div>
     ) : null;
 }
-function CloudinaryImageUpload({ auth, kind, onUploaded }) {
+function CloudinaryImageUpload({ auth, kind, onUploaded, multiple = false, maxFiles = 30 }) {
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState("");
 
     async function upload(event) {
         const input = event.currentTarget;
-        const file = input.files?.[0];
-        if (!file) return;
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
         setError("");
-        if (
-            !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-            file.size > 5 * 1024 * 1024
-        ) {
-            setError("Choose a JPEG, PNG, or WebP image up to 5 MB.");
+        if (files.length > maxFiles) {
+            setError(`Choose up to ${maxFiles} more image${maxFiles === 1 ? "" : "s"}.`);
+            input.value = "";
+            return;
+        }
+        if (files.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+            setError("Choose JPEG, PNG, or WebP images up to 5 MB each.");
             input.value = "";
             return;
         }
 
         setUploading(true);
         try {
-            const form = new FormData();
-            form.append("image", file);
-            form.append("kind", kind);
-            const result = await api("/admin/cloudinary/upload", {
-                method: "POST",
-                headers: auth,
-                body: form,
-            });
-            onUploaded(result.image_url);
+            const results = await Promise.allSettled(files.map(async (file) => {
+                const form = new FormData();
+                form.append("image", file);
+                form.append("kind", kind);
+                return api("/admin/cloudinary/upload", {
+                    method: "POST",
+                    headers: auth,
+                    body: form,
+                });
+            }));
+            const uploadedUrls = results
+                .filter((result) => result.status === "fulfilled")
+                .map((result) => result.value.image_url);
+            if (uploadedUrls.length) onUploaded(multiple ? uploadedUrls : uploadedUrls[0]);
+            if (uploadedUrls.length !== files.length) {
+                const firstError = results.find((result) => result.status === "rejected")?.reason;
+                setError(uploadedUrls.length ? "Some images could not be uploaded. The successful uploads were added." : firstError?.message || "The images could not be uploaded.");
+            }
         } catch (uploadError) {
             setError(uploadError.message || "The image could not be uploaded.");
         } finally {
@@ -84,12 +103,13 @@ function CloudinaryImageUpload({ auth, kind, onUploaded }) {
     return (
         <div className="mt-3">
             <label className="block text-sm font-medium">
-                Upload image
+                {multiple ? "Upload images" : "Upload image"}
                 <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
+                    multiple={multiple}
                     onChange={upload}
-                    disabled={uploading}
+                    disabled={uploading || (multiple && maxFiles === 0)}
                     className="mt-1 block w-full cursor-pointer rounded-lg border border-[#b9aa94] bg-white text-sm file:mr-3 file:min-h-10 file:border-0 file:bg-[#35442d] file:px-4 file:font-semibold file:text-white hover:file:bg-[#526344] disabled:opacity-60"
                 />
             </label>
@@ -149,24 +169,6 @@ function StatusBadge({ status }) {
         </span>
     );
 }
-function CameraScanner({ onScan, onCameraError, paused }) {
-    return (
-        <div className="mt-4 overflow-hidden rounded-lg border border-[#b9aa94] bg-black">
-            <Scanner
-                paused={paused}
-                onScan={(codes) => {
-                    if (codes?.[0]?.rawValue) onScan(codes[0].rawValue);
-                }}
-                onError={() =>
-                    onCameraError?.(
-                        "Camera unavailable. Enter the order number or paste the QR token instead.",
-                    )
-                }
-                constraints={{ facingMode: "environment" }}
-            />
-        </div>
-    );
-}
 const blankProduct = (categoryId = "") => ({
     id: null,
     category_id: categoryId,
@@ -188,6 +190,10 @@ export default function Admin() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [orders, setOrders] = useState([]);
+    const [queueSearch, setQueueSearch] = useState("");
+    const [appliedQueueSearch, setAppliedQueueSearch] = useState("");
+    const [queueSearching, setQueueSearching] = useState(false);
+    const [queueSearchError, setQueueSearchError] = useState("");
     const [historyOrders, setHistoryOrders] = useState([]);
     const [historyDetail, setHistoryDetail] = useState(null);
     const [historyPage, setHistoryPage] = useState(1);
@@ -197,14 +203,12 @@ export default function Admin() {
         total: 0,
     });
     const [order, setOrder] = useState(null);
-    const [scanText, setScanText] = useState("");
-    const [scanResult, setScanResult] = useState("");
-    const [camera, setCamera] = useState(false);
     const [screen, setScreen] = useState("orders");
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [announcements, setAnnouncements] = useState([]);
     const [announcementDraft, setAnnouncementDraft] = useState(null);
     const [announcementEditorOpen, setAnnouncementEditorOpen] = useState(false);
+    const [announcementImageUrls, setAnnouncementImageUrls] = useState([]);
     const [announcementImageUrl, setAnnouncementImageUrl] = useState("");
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -213,13 +217,48 @@ export default function Admin() {
     const [productDraft, setProductDraft] = useState(null);
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [productSearch, setProductSearch] = useState("");
+    const [appliedProductSearch, setAppliedProductSearch] = useState("");
+    const [searchingCatalog, setSearchingCatalog] = useState(false);
     const [busy, setBusy] = useState({});
     const [loading, setLoading] = useState({});
     const [error, setError] = useState("");
     const [toast, setToast] = useState("");
     const announcementForm = useRef(null);
     const busyRef = useRef(new Set());
+    const appliedQueueSearchRef = useRef("");
     const auth = token ? { Authorization: `Bearer ${token}` } : {};
+
+    useEffect(() => {
+        const query = productSearch.trim().toLowerCase();
+        if (!query) {
+            setAppliedProductSearch("");
+            setSearchingCatalog(false);
+            return undefined;
+        }
+
+        setSearchingCatalog(true);
+        const timer = window.setTimeout(() => {
+            setAppliedProductSearch(query);
+            setSearchingCatalog(false);
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [productSearch]);
+
+    useEffect(() => {
+        const query = queueSearch.trim();
+        if (query === appliedQueueSearchRef.current) {
+            setQueueSearching(false);
+            return undefined;
+        }
+
+        setQueueSearching(true);
+        setQueueSearchError("");
+        const timer = window.setTimeout(() => {
+            appliedQueueSearchRef.current = query;
+            setAppliedQueueSearch(query);
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [queueSearch]);
 
     const runAction = useCallback(
         async (key, action, successMessage = "") => {
@@ -243,26 +282,34 @@ export default function Admin() {
     );
 
     const loadOrders = useCallback(async () => {
+        const params = new URLSearchParams({ per_page: "100" });
+        if (appliedQueueSearch) params.set("search", appliedQueueSearch);
         const [result, discountResult] = await Promise.all([
-            api("/admin/orders?per_page=100", { headers: auth }),
+            api(`/admin/orders?${params.toString()}`, { headers: auth }),
             api("/admin/discounts", { headers: auth }),
         ]);
         setOrders(result.data?.data || result.data || []);
         setDiscounts(discountResult.data || []);
-    }, [token]);
+    }, [token, appliedQueueSearch]);
 
     useEffect(() => {
-        if (!token || !admin || screen !== "orders") return undefined;
+        if (!token || !admin || !["orders", "counter"].includes(screen)) return undefined;
         let active = true;
         let refreshing = false;
         const refreshQueue = async () => {
             if (!active || refreshing || document.visibilityState === "hidden") return;
             refreshing = true;
             try {
-                const result = await api("/admin/orders?per_page=100", { headers: auth, cache: "no-store" });
-                if (active) setOrders(result.data?.data || result.data || []);
+                const params = new URLSearchParams({ per_page: "100" });
+                if (appliedQueueSearch) params.set("search", appliedQueueSearch);
+                const result = await api(`/admin/orders?${params.toString()}`, { headers: auth, cache: "no-store" });
+                if (active) {
+                    setOrders(result.data?.data || result.data || []);
+                    setQueueSearching(false);
+                    setQueueSearchError("");
+                }
             } catch {
-                // Keep the current queue visible if a background refresh briefly fails.
+                if (active && appliedQueueSearch) setQueueSearchError("Could not update the order search. Try again.");
             } finally {
                 refreshing = false;
             }
@@ -270,6 +317,8 @@ export default function Admin() {
         const refreshWhenVisible = () => {
             if (document.visibilityState === "visible") refreshQueue();
         };
+        setQueueSearching(true);
+        refreshQueue();
         const timer = window.setInterval(refreshQueue, 10000);
         window.addEventListener("focus", refreshQueue);
         document.addEventListener("visibilitychange", refreshWhenVisible);
@@ -279,7 +328,7 @@ export default function Admin() {
             window.removeEventListener("focus", refreshQueue);
             document.removeEventListener("visibilitychange", refreshWhenVisible);
         };
-    }, [token, admin, screen]);
+    }, [token, admin, screen, appliedQueueSearch]);
 
     const loadHistory = useCallback(
         async (page = 1) => {
@@ -392,118 +441,17 @@ export default function Admin() {
         setOrders([]);
         setOrder(null);
     }
-    async function scan(value = scanText) {
-        setScanText(value);
-        setScanResult("");
-        setOrder(null);
-        await runAction("scan", async () => {
-            const search = value.trim();
-            const pickupCode = search.match(/\b\d{6}\b/)?.[0];
-            if (pickupCode) {
-                const response = await api(
-                    `/admin/orders/pickup-code/${pickupCode}`,
-                    { headers: auth },
-                );
-                const full = response.data;
-                setOrder(full);
-                const qrExpired =
-                    full.qr_expires_at &&
-                    new Date(full.qr_expires_at).getTime() <= Date.now();
-                setScanResult(
-                    full.status === "cancelled"
-                        ? "cancelled"
-                        : full.status === "expired" || qrExpired
-                          ? "expired"
-                          : full.status === "pending"
-                            ? "valid"
-                            : "found",
-                );
-                return;
-            }
-            if (/^\d{8}-\d{4}$/.test(search)) {
-                const found = await api(
-                    `/admin/orders?search=${encodeURIComponent(search)}&all=1`,
-                    { headers: auth },
-                );
-                const match = (found.data?.data || []).find(
-                    (item) => item.order_number === search,
-                );
-                if (!match) {
-                    setScanResult("not_found");
-                    return;
-                }
-                const full = await api(`/admin/orders/${match.id}`, {
-                    headers: auth,
-                });
-                setOrder(full.data);
-                const qrExpired =
-                    full.data.qr_expires_at &&
-                    new Date(full.data.qr_expires_at).getTime() <= Date.now();
-                setScanResult(
-                    full.data.status === "cancelled"
-                        ? "cancelled"
-                        : full.data.status === "expired" || qrExpired
-                          ? "expired"
-                          : full.data.status === "pending"
-                            ? "valid"
-                            : "found",
-                );
-                return;
-            }
-            const response = await api("/admin/orders/scan", {
-                method: "POST",
-                headers: auth,
-                body: JSON.stringify({ token: search }),
-            });
-            setOrder(response.order);
-            setScanResult(response.scan_result);
-        });
-    }
-    async function openOrder(item, source = "queue") {
+    async function openOrder(item) {
         await runAction(
             `open-${item.id}`,
             async () => {
-                try {
-                    const response = await api(`/admin/orders/${item.id}`, {
-                        headers: auth,
-                    });
-                    setOrder(response.data);
-                    const qrExpired =
-                        response.data.qr_expires_at &&
-                        new Date(response.data.qr_expires_at).getTime() <=
-                            Date.now();
-                    setScanResult(
-                        response.data.status === "cancelled"
-                            ? "cancelled"
-                            : response.data.status === "expired" || qrExpired
-                              ? "expired"
-                              : response.data.status === "pending"
-                                ? "valid"
-                                : "found",
-                    );
-                    setToast("Order loaded.");
-                } catch (requestError) {
-                    const qrExpired =
-                        item.qr_expires_at &&
-                        new Date(item.qr_expires_at).getTime() <= Date.now();
-                    if (!qrExpired) throw requestError;
-                    setOrder({
-                        ...item,
-                        customer_name: "Order details could not be loaded",
-                        customer_phone: null,
-                        order_type: "unknown",
-                        notes: null,
-                        subtotal: item.total,
-                        discount_amount: 0,
-                        items: [],
-                    });
-                    setScanResult("expired");
-                    setError("");
-                    setToast("Showing the saved order summary. Its QR and pickup code have expired; full details could not be loaded.");
-                }
-                setScreen("orders");
+                const response = await api(`/admin/orders/${item.id}`, {
+                    headers: auth,
+                });
+                setOrder(response.data);
+                setError("");
             },
-            "",
+            "Order loaded.",
         );
     }
     async function openHistoryOrder(item) {
@@ -528,7 +476,6 @@ export default function Admin() {
                     { method: "POST", headers: auth },
                 );
                 setOrder(response.data);
-                setScanResult("validated");
                 await loadOrders();
             },
             "Order validated.",
@@ -550,7 +497,7 @@ export default function Admin() {
         );
     }
     async function cancelOrder(target) {
-        if (!target || !window.confirm(`Cancel order ${target.order_number}?`))
+        if (!target || !window.confirm(`Cancel order ${formatOrderTicket(target)}?`))
             return;
 
         await runAction(
@@ -567,7 +514,7 @@ export default function Admin() {
                 if (order?.id === target.id) setOrder(response.data);
                 await loadOrders();
             },
-            `Order ${target.order_number} cancelled.`,
+            `Order ${formatOrderTicket(target)} cancelled.`,
         );
     }
     async function updateDiscount(discountId) {
@@ -614,6 +561,14 @@ export default function Admin() {
         if (next === "history") await runAction("load-history", loadHistory);
         setSidebarOpen(false);
     }
+    async function counterOrderCreated() {
+        setToast("Counter order added to the queue.");
+        try {
+            await loadOrders();
+        } catch {
+            // The queue's background refresh will retry if this refresh fails.
+        }
+    }
     async function announcementAction(item, action) {
         if (
             action === "delete" &&
@@ -650,7 +605,8 @@ export default function Admin() {
             title: values.get("title"),
             body: values.get("body"),
             type: values.get("type"),
-            image_url: values.get("image_url") || null,
+            image_urls: announcementImageUrls,
+            image_url: announcementImageUrls[0] || null,
         };
         const editId = announcementDraft?.id;
         await runAction(
@@ -671,6 +627,7 @@ export default function Admin() {
                 await loadManager("announcements");
                 announcementForm.current?.reset();
                 setAnnouncementDraft(null);
+                setAnnouncementImageUrls([]);
                 setAnnouncementImageUrl("");
                 setAnnouncementEditorOpen(false);
             },
@@ -749,7 +706,7 @@ export default function Admin() {
     }
 
     const visibleProducts = useMemo(() => {
-        const query = productSearch.trim().toLowerCase();
+        const query = appliedProductSearch;
 
         return products.filter((product) => {
             const matchesCategory =
@@ -765,7 +722,7 @@ export default function Admin() {
 
             return matchesCategory && matchesSearch;
         });
-    }, [products, categoryFilter, productSearch]);
+    }, [products, categoryFilter, appliedProductSearch]);
     const previewUrl = productDraft?.image_url || "";
     const previewValid =
         !previewUrl ||
@@ -905,6 +862,7 @@ export default function Admin() {
                 <div className="space-y-2">
                     {[
                         ["orders", "Orders"],
+                        ["counter", "Counter ordering"],
                         ["history", "History"],
                         ["announcements", "Announcements"],
                         ["menu", "Products & menu"],
@@ -945,84 +903,31 @@ export default function Admin() {
                 )}
 
                 {screen === "orders" && (
-                    <section className="mt-6 grid items-start gap-5 animate-fade-in lg:grid-cols-[1.1fr_0.9fr]">
-                        <div className="space-y-5">
+                    <section className="mt-6 grid min-w-0 items-start gap-5 animate-fade-in lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+                        <div className="min-w-0 space-y-5">
                             <article className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-4 shadow-sm sm:p-6">
                                 <div className="flex items-start justify-between gap-3">
                                     <div>
                                         <p className="text-[10px] font-semibold uppercase tracking-[2px] text-[#667650]">
-                                            Counter validation
+                                            Order review
                                         </p>
                                         <h2 className="mt-1 font-serif text-2xl sm:text-3xl">
-                                            Scan or find an order
+                                            Select an order
                                         </h2>
                                         <p className="mt-2 text-sm text-[#756557]">
-                                            Scan a QR token to validate, or
-                                            enter the six-digit pickup code /
-                                            order number to view details.
+                                            Choose an order from the queue to review the customer and items.
                                         </p>
                                     </div>
                                     <span className="rounded-full bg-[#e9decc] px-3 py-1 text-xs text-[#35442d]">
-                                        Scan desk
+                                        Cook's desk
                                     </span>
                                 </div>
-                                <form
-                                    onSubmit={(e) => {
-                                        e.preventDefault();
-                                        scan();
-                                    }}
-                                    className="mt-5 flex flex-col gap-2 sm:flex-row"
-                                >
-                                    <input
-                                        value={scanText}
-                                        onChange={(e) =>
-                                            setScanText(e.target.value)
-                                        }
-                                        className={`${field} mt-0 min-w-0 flex-1`}
-                                        placeholder="6-digit code, order number, or QR token"
-                                        aria-label="Six-digit pickup code, order number, or QR token"
-                                    />
-                                    <ActionButton
-                                        type="submit"
-                                        busy={busy.scan}
-                                        busyText="Looking…"
-                                    >
-                                        Find order
-                                    </ActionButton>
-                                </form>
-                                <ActionButton
-                                    className={`${secondary} mt-3`}
-                                    onClick={() => setCamera((value) => !value)}
-                                >
-                                    {camera
-                                        ? "Close camera"
-                                        : "Open camera scanner"}
-                                </ActionButton>
-                                {camera && (
-                                    <CameraScanner
-                                        paused={busy.scan}
-                                        onCameraError={setError}
-                                        onScan={(value) => {
-                                            setScanText(value);
-                                            scan(value);
-                                        }}
-                                    />
-                                )}
-                                {scanResult && (
-                                    <p
-                                        role="status"
-                                        className={`mt-4 rounded-lg p-3 text-sm font-semibold ${["valid", "validated"].includes(scanResult) ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-950"}`}
-                                    >
-                                        Scan result:{" "}
-                                        {scanResult.replaceAll("_", " ")}
-                                    </p>
-                                )}
                                 {order && (
                                     <article className="mt-5 rounded-xl border border-[#b9aa94] bg-white/80 p-4 sm:p-5">
                                         <div className="flex flex-wrap items-center justify-between gap-3">
                                             <div>
                                                 <p className="text-xs uppercase tracking-wide text-[#667650]">
-                                                    {order.order_number}
+                                                    {order.source === "counter" ? "Counter order" : "Order details"}
                                                 </p>
                                                 <h3 className="mt-1 font-serif text-2xl">
                                                     {order.customer_name}
@@ -1032,12 +937,6 @@ export default function Admin() {
                                                 status={order.status}
                                             />
                                         </div>
-                                        {order.qr_expires_at &&
-                                            new Date(order.qr_expires_at).getTime() <= Date.now() && (
-                                                <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950">
-                                                    QR code and pickup code expired on {new Date(order.qr_expires_at).toLocaleString()}. This order is still available to review.
-                                                </p>
-                                            )}
                                         <p className="mt-2 text-sm text-[#756557]">
                                             {order.customer_phone ||
                                                 "No phone provided"}{" "}
@@ -1047,27 +946,12 @@ export default function Admin() {
                                                 " ",
                                             )}
                                         </p>
-                                        <p className="mt-1 text-sm font-medium text-[#35442d]">
-                                            Pickup code:{" "}
-                                            {order.pickup_code || "Unavailable"}
-                                        </p>
                                         <p className="mt-1 text-sm text-[#756557]">
                                             Order notes: {order.notes || "None"}
                                         </p>
                                         <p className="mt-1 text-xs text-[#756557]">
                                             Placed{" "}
-                                            {new Date(
-                                                order.created_at,
-                                            ).toLocaleString()}
-                                            {order.qr_expires_at && (
-                                                <span>
-                                                    {" "}
-                                                    - QR expires{" "}
-                                                    {new Date(
-                                                        order.qr_expires_at,
-                                                    ).toLocaleString()}
-                                                </span>
-                                            )}
+                                            {new Date(order.created_at).toLocaleString()}
                                         </p>
                                         <ul className="mt-4 divide-y divide-[#b9aa94]/50">
                                             {order.items?.map((item, index) => (
@@ -1185,25 +1069,19 @@ export default function Admin() {
                                                 </ActionButton>
                                             </div>
                                         )}
-                                        {scanResult === "valid" && (
-                                            <ActionButton
-                                                className={`${primary} mt-4 min-h-14 w-full text-base`}
-                                                onClick={validateOrder}
-                                                busy={busy.validate}
-                                                busyText="Validating…"
-                                            >
-                                                Validate this order
-                                            </ActionButton>
-                                        )}
                                         {order.status === "pending" && (
                                             <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
                                                 <p className="text-sm text-amber-950">
-                                                    Check the customer and order
-                                                    details before validating.
-                                                    You can also scan the QR
-                                                    code or enter the pickup
-                                                    code.
+                                                    Check the customer and order details before accepting it for preparation.
                                                 </p>
+                                                <ActionButton
+                                                    className={`${primary} mt-3 w-full`}
+                                                    onClick={validateOrder}
+                                                    busy={busy.validate}
+                                                    busyText="Accepting order?"
+                                                >
+                                                    Accept order for preparation
+                                                </ActionButton>
                                                 <ActionButton
                                                     className="mt-3 min-h-10 rounded border border-red-300 px-3 py-2 text-sm text-red-800 transition hover:bg-red-100 disabled:opacity-60"
                                                     onClick={() =>
@@ -1291,7 +1169,9 @@ export default function Admin() {
                                     </article>
                                 )}
                             </article>
-                            <article className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-4 shadow-sm sm:p-6">
+                        </div>
+                        <div className="min-w-0 lg:sticky lg:top-4 lg:h-[calc(100vh-7rem)]">
+                            <article className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-4 shadow-sm sm:p-6 lg:h-full">
                                 <div className="flex items-center justify-between gap-3">
                                     <div>
                                         <p className="text-[10px] font-semibold uppercase tracking-[2px] text-[#667650]">
@@ -1314,16 +1194,32 @@ export default function Admin() {
                                         Refresh
                                     </ActionButton>
                                 </div>
+                                <label className="relative mt-4 block">
+                                    <span className="sr-only">Search the order queue by customer name</span>
+                                    <input
+                                        type="search"
+                                        value={queueSearch}
+                                        onChange={(event) => setQueueSearch(event.target.value)}
+                                        placeholder="Search orders by customer name…"
+                                        className="min-h-11 w-full rounded-lg border border-[#b9aa94] bg-white px-3 pr-28 text-sm text-[#201a15] outline-none focus:border-[#667650] focus:ring-2 focus:ring-[#667650]/30"
+                                    />
+                                    {queueSearching && (
+                                        <span role="status" className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-2 text-xs text-[#536137]">
+                                            <Spinner /> Searching
+                                        </span>
+                                    )}
+                                </label>
+                                {queueSearchError && <p role="alert" className="mt-2 text-xs text-red-800">{queueSearchError}</p>}
                                 {loading.session ? (
                                     <p className="mt-4 animate-pulse text-sm text-[#756557]">
                                         Loading orders…
                                     </p>
                                 ) : orders.length === 0 ? (
                                     <p className="mt-5 rounded bg-white/60 p-5 text-center text-sm text-[#756557]">
-                                        There are no orders yet.
+                                        {appliedQueueSearch ? "No orders match that customer name." : "There are no orders yet."}
                                     </p>
                                 ) : (
-                                    <div className="mt-3 divide-y divide-[#b9aa94]/50">
+                                    <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-[#b9aa94]/50 pr-1">
                                         {orders.map((item) => (
                                             <div
                                                 key={item.id}
@@ -1341,19 +1237,19 @@ export default function Admin() {
                                                 >
                                                     <span>
                                                         <strong>
-                                                            {item.order_number}
+                                                            {formatOrderTicket(item)}
                                                         </strong>
+                                                        {item.source === "counter" && (
+                                                            <span className="ml-2 inline-flex rounded-full bg-[#e9decc] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#536137]">
+                                                                Counter
+                                                            </span>
+                                                        )}
                                                         <span className="mt-1 block">
                                                             <StatusBadge
                                                                 status={
                                                                     item.status
                                                                 }
                                                             />
-                                                            {item.qr_expires_at && new Date(item.qr_expires_at).getTime() <= Date.now() && (
-                                                                <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-950">
-                                                                    Code expired
-                                                                </span>
-                                                            )}
                                                         </span>
                                                     </span>
                                                     <span className="flex items-center gap-2 text-sm text-[#756557]">
@@ -1390,6 +1286,9 @@ export default function Admin() {
                             </article>
                         </div>
                     </section>
+                )}
+                {screen === "counter" && (
+                    <CounterOrdering auth={auth} orders={orders} onCreated={counterOrderCreated} />
                 )}
                 {screen === "history" && (
                     <section className="mt-6 animate-fade-in">
@@ -1454,8 +1353,13 @@ export default function Admin() {
                                         >
                                             <span>
                                                 <strong>
-                                                    {item.order_number}
+                                                    {formatOrderTicket(item)}
                                                 </strong>
+                                                {item.source === "counter" && (
+                                                    <span className="ml-2 inline-flex rounded-full bg-[#e9decc] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#536137]">
+                                                        Counter
+                                                    </span>
+                                                )}
                                                 <span className="mt-1 block text-xs text-[#756557]">
                                                     {new Date(
                                                         item.created_at,
@@ -1532,6 +1436,7 @@ export default function Admin() {
                                 onClose={() => {
                                     setAnnouncementEditorOpen(false);
                                     setAnnouncementDraft(null);
+                                    setAnnouncementImageUrls([]);
                                     setAnnouncementImageUrl("");
                                 }}
                             >
@@ -1591,34 +1496,51 @@ export default function Admin() {
                             <CloudinaryImageUpload
                                 auth={auth}
                                 kind="announcements"
-                                onUploaded={setAnnouncementImageUrl}
+                                multiple
+                                maxFiles={Math.max(0, 30 - announcementImageUrls.length)}
+                                onUploaded={(urls) => setAnnouncementImageUrls((current) => [...current, ...urls].slice(0, 30))}
                             />
-                            <label className="mt-3 block text-sm font-medium">
-                                Image URL
-                                <input
-                                    name="image_url"
-                                    type="url"
-                                    value={announcementImageUrl}
-                                    onChange={(e) =>
-                                        setAnnouncementImageUrl(e.target.value)
-                                    }
-                                    placeholder="https://res.cloudinary.com/..."
-                                    className={field}
-                                />
-                            </label>
-                            <ImagePreview
-                                url={announcementImageUrl}
-                                alt="Announcement preview"
-                            />
-                            {announcementImageUrl && (
+                            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+                                <label className="block flex-1 text-sm font-medium">
+                                    Add image URL
+                                    <input
+                                        type="url"
+                                        value={announcementImageUrl}
+                                        onChange={(e) => setAnnouncementImageUrl(e.target.value)}
+                                        placeholder="https://res.cloudinary.com/..."
+                                        className={field}
+                                    />
+                                </label>
                                 <ActionButton
                                     type="button"
-                                    className={`${secondary} mt-2`}
-                                    onClick={() => setAnnouncementImageUrl("")}
+                                    className={secondary}
+                                    disabled={!announcementImageUrl.trim() || announcementImageUrls.length >= 30}
+                                    onClick={() => {
+                                        setAnnouncementImageUrls((current) => [...current, announcementImageUrl.trim()]);
+                                        setAnnouncementImageUrl("");
+                                    }}
                                 >
-                                    Clear image
+                                    Add image
                                 </ActionButton>
-                            )}
+                            </div>
+                            <div className="mt-4">
+                                <p className="text-sm font-medium">Announcement images ({announcementImageUrls.length}/30)</p>
+                                {announcementImageUrls.length ? (
+                                    <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                        {announcementImageUrls.map((url, index) => (
+                                            <article key={`${url}-${index}`} className="min-w-0 rounded-lg border border-[#d8c8ad] bg-white/70 p-2">
+                                                <ImagePreview url={url} alt={`Announcement image ${index + 1}`} />
+                                                <p className="mt-2 truncate text-xs text-[#756557]" title={url}>{url}</p>
+                                                <button type="button" onClick={() => setAnnouncementImageUrls((current) => current.filter((_, imageIndex) => imageIndex !== index))} className="mt-2 min-h-9 rounded border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50">
+                                                    Remove image
+                                                </button>
+                                            </article>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <p className="mt-2 rounded-lg border border-dashed border-[#b9aa94] p-4 text-sm text-[#756557]">No images added yet.</p>
+                                )}
+                            </div>
                             <div className="mt-4 flex flex-wrap gap-2">
                                 <ActionButton
                                     type="submit"
@@ -1635,6 +1557,7 @@ export default function Admin() {
                                     onClick={() => {
                                         setAnnouncementEditorOpen(false);
                                         setAnnouncementDraft(null);
+                                        setAnnouncementImageUrls([]);
                                         setAnnouncementImageUrl("");
                                     }}
                                 >
@@ -1644,8 +1567,8 @@ export default function Admin() {
                         </form>
                             </AdminModal>
                         )}
-                        <article className="rounded-xl border border-[#b9aa94] bg-[#fbf6ec] p-5 shadow-sm">
-                            <div className="flex items-center justify-between gap-3">
+                        <article className="rounded-2xl border border-[#d8c8ad] bg-[#fffaf1] p-4 shadow-md shadow-[#473c2a]/[0.06] sm:p-6">
+                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div>
                                     <p className="text-[10px] font-semibold uppercase tracking-[2px] text-[#667650]">
                                         Publishing
@@ -1656,9 +1579,10 @@ export default function Admin() {
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     <ActionButton
-                                        className={secondary}
+                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#536044] bg-[#35442d] px-3 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#526344] focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2"
                                         onClick={() => {
                                             setAnnouncementDraft(null);
+                                            setAnnouncementImageUrls([]);
                                             setAnnouncementImageUrl("");
                                             setAnnouncementEditorOpen(true);
                                         }}
@@ -1666,7 +1590,7 @@ export default function Admin() {
                                         New announcement
                                     </ActionButton>
                                     <ActionButton
-                                        className={secondary}
+                                        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#d2c2a5] bg-[#fffdf8] px-3 py-2 text-sm font-medium text-[#35442d] shadow-sm transition hover:border-[#9aa17f] hover:bg-[#f4ecdd] focus:outline-none focus:ring-2 focus:ring-[#71815a] focus:ring-offset-2"
                                         onClick={() =>
                                             runAction("announcements-refresh", () =>
                                                 loadManager("announcements"),
@@ -1684,42 +1608,50 @@ export default function Admin() {
                                     Loading announcements…
                                 </p>
                             ) : announcements.length === 0 ? (
-                                <p className="mt-5 rounded bg-white/60 p-5 text-center text-sm text-[#756557]">
+                                <p className="mt-5 rounded-xl border border-dashed border-[#d2c2a5] bg-[#fffdf8] p-8 text-center text-sm text-[#756557]">
                                     No announcements yet.
                                 </p>
                             ) : (
-                                <div className="mt-3 divide-y divide-[#b9aa94]/50">
+                                <div className="mt-5 space-y-3">
                                     {announcements.map((item) => (
                                         <article
                                             key={item.id}
-                                            className="flex flex-wrap items-center justify-between gap-3 py-4"
+                                            className="grid min-w-0 gap-4 rounded-xl border border-[#dfd1ba] bg-[#fffdf8] p-4 shadow-sm transition hover:border-[#b7b99d] hover:shadow-md sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
                                         >
-                                            <span>
-                                                <strong>{item.title}</strong>
-                                                <span className="ml-2 rounded-full bg-[#e9decc] px-2 py-1 text-xs">
+                                            <div className="min-w-0">
+                                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                                    <strong className="break-words text-base text-[#29251e]">{item.title}</strong>
+                                                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${item.is_published ? "bg-green-100 text-green-900" : "bg-[#eee4d2] text-[#66543b]"}`}>
                                                     {item.is_published
                                                         ? "Published"
                                                         : "Draft"}
-                                                </span>
-                                            </span>
-                                            <span className="flex flex-wrap gap-2">
+                                                    </span>
+                                                </div>
+                                                {item.body && <p className="mt-2 line-clamp-2 text-sm leading-5 text-[#756557]">{item.body}</p>}
+                                                <p className="mt-2 text-[10px] font-semibold uppercase tracking-[1.4px] text-[#667650]">
+                                                    {(item.type || "news").replaceAll("_", " ")}
+                                                    {(item.published_at || item.created_at) && <span className="font-normal normal-case tracking-normal text-[#8a7b68]"> · {new Date(item.published_at || item.created_at).toLocaleDateString()}</span>}
+                                                </p>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                                                 <ActionButton
-                                                    className={secondary}
+                                                    className="min-h-10 rounded-lg border border-[#d2c2a5] bg-[#fffaf1] px-3 py-2 text-sm font-semibold text-[#35442d] transition hover:border-[#9aa17f] hover:bg-[#f4ecdd] focus:outline-none focus:ring-2 focus:ring-[#71815a]"
                                                     onClick={() => {
                                                         setAnnouncementDraft(
                                                             item,
                                                         );
-                                                        setAnnouncementImageUrl(
-                                                            item.image_url ||
-                                                                "",
-                                                        );
+                                                        const images = Array.isArray(item.image_urls) && item.image_urls.length
+                                                            ? item.image_urls
+                                                            : item.image_url ? [item.image_url] : [];
+                                                        setAnnouncementImageUrls(images);
+                                                        setAnnouncementImageUrl("");
                                                         setAnnouncementEditorOpen(true);
                                                     }}
                                                 >
                                                     Edit
                                                 </ActionButton>
                                                 <ActionButton
-                                                    className={secondary}
+                                                    className={`min-h-10 rounded-lg border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[#71815a] ${item.is_published ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100" : "border-[#536044] bg-[#35442d] text-white hover:bg-[#526344]"}`}
                                                     onClick={() =>
                                                         announcementAction(
                                                             item,
@@ -1739,7 +1671,7 @@ export default function Admin() {
                                                         : "Publish"}
                                                 </ActionButton>
                                                 <ActionButton
-                                                    className="min-h-10 rounded border border-red-300 px-3 py-2 text-sm text-red-800 hover:bg-red-50 disabled:opacity-60"
+                                                    className="min-h-10 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 transition hover:border-red-300 hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-300 disabled:opacity-60"
                                                     onClick={() =>
                                                         announcementAction(
                                                             item,
@@ -1754,7 +1686,7 @@ export default function Admin() {
                                                 >
                                                     Delete
                                                 </ActionButton>
-                                            </span>
+                                            </div>
                                         </article>
                                     ))}
                                 </div>
@@ -1796,15 +1728,22 @@ export default function Admin() {
                                 </label>
                                 <label className="min-w-56 flex-1 text-sm font-medium">
                                     Find a product
-                                    <input
-                                        type="search"
-                                        className={field}
-                                        value={productSearch}
-                                        onChange={(e) =>
-                                            setProductSearch(e.target.value)
-                                        }
-                                        placeholder="Search name or category"
-                                    />
+                                    <div className="relative">
+                                        <input
+                                            type="search"
+                                            className={`${field} pr-24`}
+                                            value={productSearch}
+                                            onChange={(e) =>
+                                                setProductSearch(e.target.value)
+                                            }
+                                            placeholder="Search name or category"
+                                        />
+                                        {searchingCatalog && (
+                                            <span role="status" className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center gap-2 text-xs text-[#536137]">
+                                                <Spinner /> Searching
+                                            </span>
+                                        )}
+                                    </div>
                                 </label>
                                 <ActionButton
                                     onClick={() =>
@@ -2059,7 +1998,7 @@ function HistoryOrderDialog({ order, onClose }) {
                 <div className="flex items-start justify-between gap-4 border-b border-[#b9aa94]/60 pb-4">
                     <div>
                         <p className="text-xs font-semibold uppercase tracking-[1.5px] text-[#667650]">
-                            Archived order · {order.order_number}
+                            Archived order · {formatOrderTicket(order)}
                         </p>
                         <h2
                             id="history-order-title"
@@ -2100,12 +2039,6 @@ function HistoryOrderDialog({ order, onClose }) {
                         <h3 className="text-xs font-semibold uppercase tracking-wide text-[#667650]">
                             Order information
                         </h3>
-                        <p className="mt-2 text-sm">
-                            Pickup code:{" "}
-                            <strong className="tracking-widest">
-                                {order.pickup_code || "Unavailable"}
-                            </strong>
-                        </p>
                         <p className="mt-1 text-sm text-[#756557]">
                             Placed {new Date(order.created_at).toLocaleString()}
                         </p>
