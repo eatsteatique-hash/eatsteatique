@@ -22,6 +22,13 @@ A Laravel and React application for the Eats Teatique Cafe website and staff ord
 - Product, category, variant, discount, and announcement management.
 - Optional signed Cloudinary uploads for product and announcement images.
 
+### Inventory
+
+- Inventory is a separate admin section for supplies grouped by purchase store. It does not link to menu products and counter orders do not deduct inventory.
+- Track item records, stock-in/out/recounts, audit movements, low-stock shopping lists, estimated value, and CSV exports. Items are soft-deleted so their movement history remains.
+- To add the inventory tables to the configured database, run `php artisan migrate`. To insert the starter stores and item names, run `php artisan db:seed --class=InventoryItemsSeeder`. The seeder does not reset stock or create movements for existing items.
+- The names marked for client confirmation in the seed data come from unclear handwriting or uncertain store attribution.
+
 Order progress is `pending` -> `validated` -> `preparing` -> `ready` -> `completed`. Orders may be cancelled from eligible states. The customer QR and pickup-code system has been removed.
 
 ## Technology

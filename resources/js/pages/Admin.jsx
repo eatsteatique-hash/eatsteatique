@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import CounterOrdering from "../components/CounterOrdering";
+import { ActionButton, AdminModal } from "../components/admin/AdminUi";
+import InventorySection from "../components/inventory/InventorySection";
 
 const tokenKey = "coffee-admin-token";
 const formatOrderNumber = (orderNumber) => {
@@ -133,24 +134,6 @@ function CloudinaryImageUpload({ auth, kind, onUploaded, multiple = false, maxFi
     );
 }
 
-function ActionButton({
-    busy,
-    busyText = "Working…",
-    children,
-    className = primary,
-    ...props
-}) {
-    return (
-        <button
-            {...props}
-            disabled={busy || props.disabled}
-            className={className}
-        >
-            {busy && <Spinner />}
-            {busy ? busyText : children}
-        </button>
-    );
-}
 function StatusBadge({ status }) {
     const colors = {
         pending: "bg-yellow-100 text-yellow-900 ring-1 ring-yellow-300",
@@ -866,6 +849,7 @@ export default function Admin() {
                         ["history", "History"],
                         ["announcements", "Announcements"],
                         ["menu", "Products & menu"],
+                        ["inventory", "Inventory"],
                     ].map(([id, label]) => (
                         <button
                             key={id}
@@ -900,6 +884,20 @@ export default function Admin() {
                             </button>
                         </div>
                     </div>
+                )}
+
+                {screen === "inventory" && (
+                    <InventorySection
+                        auth={auth}
+                        onToast={(message) => {
+                            setError("");
+                            setToast(message);
+                        }}
+                        onError={(message) => {
+                            setToast("");
+                            setError(message);
+                        }}
+                    />
                 )}
 
                 {screen === "orders" && (
@@ -2103,45 +2101,6 @@ function HistoryOrderDialog({ order, onClose }) {
                 </div>
             </section>
         </div>
-    );
-}
-
-function AdminModal({ children, label, onClose }) {
-    const onCloseRef = useRef(onClose);
-    useEffect(() => {
-        onCloseRef.current = onClose;
-    }, [onClose]);
-
-    useEffect(() => {
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        const closeOnEscape = (event) => {
-            if (event.key === "Escape") onCloseRef.current();
-        };
-        window.addEventListener("keydown", closeOnEscape);
-        return () => {
-            document.body.style.overflow = previousOverflow;
-            window.removeEventListener("keydown", closeOnEscape);
-        };
-    }, []);
-
-    return createPortal(
-        <div
-            className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm animate-fade-in sm:p-6"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onCloseRef.current();
-            }}
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-label={label}
-                className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[#b9aa94] bg-[#fbf6ec] shadow-2xl"
-            >
-                {children}
-            </section>
-        </div>,
-        document.body,
     );
 }
 

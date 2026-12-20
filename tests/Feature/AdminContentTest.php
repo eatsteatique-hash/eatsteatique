@@ -102,7 +102,7 @@ class AdminContentTest extends TestCase
 
         $response = $this->post('/api/admin/cloudinary/upload', ['image' => $image, 'kind' => 'products'])
             ->assertStatus(502)
-            ->assertJsonPath('message', 'Cloudinary rejected the upload signature. Verify the API key and API secret belong to the configured cloud, then refresh Laravel configuration. Signed uploads do not require an upload preset.');
+            ->assertJsonPath('message', 'Cloudinary rejected the upload signature. Verify the API key and API secret belong to the configured cloud, then refresh Laravel configuration. Signed uploads do not require an upload preset. Cloudinary details: Invalid Signature');
 
         $this->assertStringNotContainsString('private-test-secret', $response->getContent());
     }
